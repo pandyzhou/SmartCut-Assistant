@@ -60,11 +60,9 @@ public class AppSettingsTests
         Assert.Equal(0.67, again["keep_ratio"]);
         Assert.Equal("medium", again["cut_level"]);
         Assert.Equal("2,4", again["autocut_tracks"]);
-        Assert.Equal("[1, 2]", PyText(again["extra"]));    // unknown keys survive, whatever their type
+        Assert.Equal(new object?[] { 1L, 2L }, (List<object?>)again["extra"]!);    // unknown keys survive, whatever their type
         Assert.False(File.Exists(settings.FilePath + ".tmp"));
     }
-
-    private static string PyText(object? value) => SmartCut.Core.PyJson.Dumps(value);
 
     [Fact]
     public void SavedFileIsJsonDumpIndentTwoWithChineseKept()

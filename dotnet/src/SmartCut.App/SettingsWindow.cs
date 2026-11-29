@@ -92,6 +92,9 @@ public sealed class SettingsWindow : Window
         form.Children.Add(Ui.Row("API Key", keyRow));
         form.Children.Add(Ui.Row("模型名", _model));
         form.Children.Add(Ui.Row("超时（秒）", _timeout));
+        var localModels = new Button { Content = "本地模型档位…" };
+        localModels.Click += async (_, _) => await new ModelWindow(_home).ShowDialog(this);
+        form.Children.Add(Ui.Row("本地模型", Ui.Horizontal(localModels, Ui.Hint("提供方选“本地模型”时用；在这里下载、切换。"))));
         form.Children.Add(Ui.Heading("语音识别"));
         form.Children.Add(Ui.Row("模型", Ui.Horizontal(_asrDownload, _asrState)));
         form.Children.Add(Ui.Heading("工作目录"));
