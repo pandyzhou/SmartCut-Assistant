@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>SmartCut.Asr</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SmartCut.Core\SmartCut.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- sherpa-onnx (Apache-2.0): offline recognisers and Silero VAD on ONNX Runtime; brings its win-x64 native runtime. -->
+    <PackageReference Include="org.k2fsa.sherpa.onnx" Version="2.0.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="SmartCut.Tests" />
+  </ItemGroup>
+
+</Project>

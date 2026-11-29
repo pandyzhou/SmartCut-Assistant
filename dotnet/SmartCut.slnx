@@ -4,6 +4,7 @@
     <Project Path="src/SmartCut.Bridge/SmartCut.Bridge.csproj" />
     <Project Path="src/SmartCut.Media/SmartCut.Media.csproj" />
     <Project Path="src/SmartCut.Analyze/SmartCut.Analyze.csproj" />
+    <Project Path="src/SmartCut.Asr/SmartCut.Asr.csproj" />
     <Project Path="src/SmartCut.Cli/SmartCut.Cli.csproj" />
   </Folder>
   <Folder Name="/tests/">

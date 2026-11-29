@@ -79,6 +79,12 @@ jobs:
         run: >-
           tools/ci/get-ffmpeg.ps1 -Url "${{ steps.ffsrc.outputs.url }}" -Size ${{ steps.ffsrc.outputs.size }}
           -Sha256 ${{ steps.ffsrc.outputs.sha256 }} -Dir "${{ runner.temp }}/ffmpeg"
+      # The SenseVoice test downloads the model with the product's pinned downloader; the
+      # cache keeps it between runs.
+      - uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/asr-models
+          key: asr-models-sense-voice-int8-2024-07-17-v1
       - uses: actions/download-artifact@v8
         with:
           name: golden
@@ -92,6 +98,7 @@ jobs:
           SMARTCUT_GOLDEN_DIR: ${{ github.workspace }}/golden-out
           SMARTCUT_PYTHON: python
           SMARTCUT_REPO: ${{ github.workspace }}
+          SMARTCUT_ASR_MODELS: ${{ runner.temp }}/asr-models
           PYTHONUTF8: "1"
         run: dotnet test SmartCut.slnx -c Release --no-build
 
