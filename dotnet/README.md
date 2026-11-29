@@ -24,11 +24,21 @@
 
 `tools/golden/g_<模块>.py` 调用 Python 函数，记录输入和输出；C# 测试读这些 JSON，用同样的输入调用移植后的代码，要求结果完全相同（浮点数按位比较）。数据每次都在 CI 里从当前的 Python 代码现场生成，不提交进仓库。
 
-## 已移植
+## 已移植（阶段 1：纯算法）
 
 | Python | C# |
 |---|---|
 | `cut_strength.py` | `CutStrength` |
+| `coords.py`：阈值、三段式分级、接缝判定矩阵 | `Editing.Coords` |
 | `pr_workflow.py`：保留段规范化、删除区间、面板操作、序列指纹 | `Premiere.PrWorkflow` |
 | `sync_server.load_sequence`：解析面板发来的序列文本 | `Premiere.SequenceText` |
-| 原代码依赖的 Python 内置行为：`round()`、浮点数 `repr`、`json.dumps`、`str.splitlines/strip`、`float()/int()`、`ntpath` | `Py`、`PyJson`、`NtPath` |
+| `autocut.py`：区间运算（`subtract`、`keep_segments` 等）、`seam_out_times` | `Editing.AutoCut`、`Render.SequenceTimeline` |
+| `autocut.build_sequence_timeline`：多音轨成片时间轴和修订号 | `Render.SequenceTimeline` |
+| `silence_trim.py`：长静音、无对白长段 | `Editing.SilenceTrim` |
+| `boundary_refiner.py`：能量活动检测、波形边缘吸附、语义段边界修整 | `Editing.BoundaryRefiner` |
+| `autopilot._WorkflowRun` 的收边：词级、整句、帧对齐、时间轴修订号、画面边界 | `Editing.SpanGuards` |
+| `subtitles.py`：清理、语义断句、换行分页、去重叠、SRT 输出 | `Subtitles.CaptionText`、`Subtitles.Captions` |
+| `subtitles.py` / `pr_subtitles.py`：时间轴异常检测、按词裁剪、重映射到成片、语义 cue | `Subtitles.Remap`、`Subtitles.SemanticCues` |
+| `pr_subtitles.to_traditional / to_simplified`（OpenCC，词典已嵌入） | `Subtitles.OpenCcConverter` |
+| `difflib.SequenceMatcher` | `SequenceMatcher` |
+| 原代码依赖的 Python 内置行为：`round()`、`sum()`、浮点数 `repr`、`//` 和 `%`、`json.dumps`、`str` 按码点计长、`\s`/`\w`、`float()/int()`、`ntpath` | `Py`、`PyJson`、`PyText`、`PyObj`、`NtPath` |
