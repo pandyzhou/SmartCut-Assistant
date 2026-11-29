@@ -23,6 +23,7 @@ import shutil
 import subprocess
 import tempfile
 
+import ffmpeg_filter_script
 import index as indexer
 
 CREATE_NO_WINDOW = 0x08000000 if os.name == "nt" else 0
@@ -302,7 +303,7 @@ def export_merged(src: str, cards: list[dict], out_path: str,
 
     os.makedirs(os.path.dirname(os.path.abspath(out_path)) or ".", exist_ok=True)
     cmd = [ff, "-hide_banner", "-nostats", "-loglevel", "error", "-y",
-           "-i", src, "-filter_complex_script", script,
+           "-i", src, *ffmpeg_filter_script.args(ff, script),
            "-map", "[vout]", "-map", "[aout]", *_video_opts(crf),
            "-progress", "pipe:1", out_path]
     if on_log:

@@ -21,6 +21,8 @@ import subprocess
 
 import numpy as np
 
+import ffmpeg_filter_script
+
 SR = 16000
 SILENT_DB = -60.0          # 低于这个算纯静音（实测空档 -96dB）
 EFFECT_DB = -45.0          # 高于这个算有音效（实测音效 -29dB）
@@ -111,7 +113,7 @@ def suppress_track(src, dst, ffmpeg, track, cut_db=CUT_DB, sr=SR):
     with open(script, "w", encoding="utf-8") as fh:
         fh.write(";".join(lines) if lines else "anull")
     cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
-           "-i", src, "-filter_complex_script", script] + maps + [
+           "-i", src, *ffmpeg_filter_script.args(ffmpeg, script)] + maps + [
            "-map", "0:v", "-c:v", "copy",
            "-c:a", "aac", "-b:a", "192k",
            "-movflags", "+faststart", dst]

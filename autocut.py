@@ -37,6 +37,7 @@ sys.path.insert(0, BASE)
 
 import numpy as np  # noqa: E402
 
+import ffmpeg_filter_script  # noqa: E402
 import index as indexer  # noqa: E402
 import completeness  # noqa: E402
 import audio_evidence_cache  # noqa: E402
@@ -2508,7 +2509,7 @@ def _single_branch_timeline_cmd(ff, src, pieces, out, r, fps, scale,
         with open(filter_script_path, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(filter_graph)
             handle.write("\n")
-        command += ["-filter_complex_script", filter_script_path]
+        command += ffmpeg_filter_script.args(ff, filter_script_path)
     else:
         command += ["-filter_complex", filter_graph]
     if progress_path:
@@ -2551,8 +2552,8 @@ def _single_timeline_cmd(ff, src, pieces, out, r, fps, scale, tracks=None,
                       newline="\n") as handle:
                 handle.write(graph)
                 handle.write("\n")
-            command[position:position + 2] = [
-                "-filter_complex_script", filter_script_path]
+            command[position:position + 2] = ffmpeg_filter_script.args(
+                ff, filter_script_path)
         return command, duration
     return _single_branch_timeline_cmd(
         ff, src, pieces, out, r, fps, scale, tracks=tracks,

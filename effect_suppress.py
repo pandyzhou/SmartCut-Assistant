@@ -27,6 +27,8 @@ import subprocess
 
 import numpy as np
 
+import ffmpeg_filter_script
+
 SR = 16000
 # 判定为“音效”的阈值（实测标定）
 # 第一版用 0.40/1500Hz，结果把人说话的擦音（s/sh/x）也抓进来了，
@@ -122,7 +124,7 @@ def suppress_effects(src, dst, ffmpeg, sr=SR, cut_db=CUT_DB):
         fh.write("[0:a]%s[a]" % graph)
     cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
            "-i", src, "-c:v", "copy",
-           "-filter_complex_script", script,
+           *ffmpeg_filter_script.args(ffmpeg, script),
            "-map", "0:v", "-map", "[a]",
            "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
            "-movflags", "+faststart", dst]

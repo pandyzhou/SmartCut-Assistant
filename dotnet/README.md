@@ -66,7 +66,7 @@ smartcut cut 素材.mkv [--keep 75] [--mode gameplay|general] [--tracks 1,2] [--
 - 初剪之后的每一步都是 Python 代码的移植。CI 里有一个集成测试，在测试录音上同时跑 Python 的 `_WorkflowRun.refine_boundaries` / `finalize_cut_points` 和 C# 版，18 种组合（说话轨、保留比例、音轨选择）的结果逐段完全一致；
 - 暂不移植：模型辅助的切点重选、导演审片、转场（叠化、声音胶合、章节卡）、接缝音色对齐、烧字幕、ASS 字幕、贯穿底噪、BGM、响度统一、成片复审、逐轨审核；字幕的局部重听修复和上下文校对；
 - 判断索引是否新鲜时不比较大模型后端签名（规则流水线不用模型写的字段）；
-- 渲染时滤镜图写进文件，用 FFmpeg 7.0 起的 `-/filter_complex 文件` 读入。Python 用的 `-filter_complex_script` 在 `installer.py` 固定的 FFmpeg 版本里已经删掉（报 “Unrecognized option”），除此之外 FFmpeg 参数和 Python 逐字相同。
+- 渲染时滤镜图写进文件，用 FFmpeg 7.0 起的 `-/filter_complex 文件` 读入（旧的 `-filter_complex_script` 在 `installer.py` 固定的 FFmpeg 版本里已经删掉）。FFmpeg 参数和 Python 逐字相同；区别只是 Python 会先试一下当前 FFmpeg（`ffmpeg_filter_script.py`），PATH 上 7.0 以前的老版本仍用旧写法，C# 只用固定构建，不试。
 
 | Python | C# |
 |---|---|

@@ -82,14 +82,7 @@ public class RenderGoldenTests
                             string want = c.GetProperty("script").GetString()!;
                             bad.Check(text == want, () => $"{label} 滤镜脚本\n{GoldenData.FirstDifference(want, text)}");
                         }
-                        JsonElement expected = c.GetProperty("command");
-                        if (fn == "filter_script")
-                        {
-                            // Deliberate difference: the pinned FFmpeg dropped -filter_complex_script; C# uses -/filter_complex.
-                            var modern = expected.EnumerateArray().Select(e => e.GetString() == "-filter_complex_script" ? "-/filter_complex" : e.GetString()).ToList();
-                            expected = JsonSerializer.SerializeToElement(modern);
-                        }
-                        CompareList(bad, label, expected, command);
+                        CompareList(bad, label, c.GetProperty("command"), command);
                         bad.Check(GoldenData.Same(duration, GoldenData.Number(c.GetProperty("duration"))),
                             () => $"{label} 时长应为 {c.GetProperty("duration").GetRawText()}，C# 得到 {Py.Repr(duration)}");
                     }

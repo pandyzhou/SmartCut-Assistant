@@ -426,8 +426,10 @@ public static class RenderCommand
     /// The filter graph moved into a script file (_single_timeline_cmd's filter_script_path), so a
     /// long timeline never meets the Windows command-line limit: "-filter_complex graph" becomes
     /// "-/filter_complex path" (FFmpeg 7.0 and later read an option's value from a file this way).
-    /// Python still writes "-filter_complex_script", which the pinned FFmpeg build no longer
-    /// knows ("Unrecognized option"). The graph text to write there (with a final newline) comes back too.
+    /// The pinned FFmpeg build no longer knows the old "-filter_complex_script" ("Unrecognized option").
+    /// Python probes each FFmpeg (ffmpeg_filter_script.py) to keep old builds on PATH working; C#
+    /// always runs the pinned build, so it uses the new form. The graph text to write there (with a
+    /// final newline) comes back too.
     /// </summary>
     public static (List<string> Command, string Script) WithFilterScript(IReadOnlyList<string> command, string scriptPath)
     {

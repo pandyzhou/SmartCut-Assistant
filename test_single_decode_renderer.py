@@ -5,8 +5,10 @@ import copy
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 import autocut
+import ffmpeg_filter_script
 
 
 class SingleDecodeRendererTest(unittest.TestCase):
@@ -24,10 +26,13 @@ class SingleDecodeRendererTest(unittest.TestCase):
         graph = os.path.join(folder, "timeline_filter.txt")
         stems = [os.path.join(folder, "track_%d.wav" % track)
                  for track in tracks]
-        command, duration = autocut._single_timeline_cmd(
-            "ffmpeg", source, pieces, output, self.render_conf(), 30,
-            "320:-2", tracks=list(tracks), output_size=(320, 180),
-            stem_outputs=stems, filter_script_path=graph)
+        # 不依赖这台机器 PATH 上 FFmpeg 的版本：按固定构建（7.0 以后）的写法。
+        with mock.patch.object(ffmpeg_filter_script, "option",
+                               return_value=ffmpeg_filter_script.MODERN):
+            command, duration = autocut._single_timeline_cmd(
+                "ffmpeg", source, pieces, output, self.render_conf(), 30,
+                "320:-2", tracks=list(tracks), output_size=(320, 180),
+                stem_outputs=stems, filter_script_path=graph)
         return source, output, graph, stems, command, duration
 
     def test_default_hard_cut_uses_one_source_input(self):
@@ -38,7 +43,8 @@ class SingleDecodeRendererTest(unittest.TestCase):
             self.assertEqual(1, sum(
                 command[index + 1] == source
                 for index, value in enumerate(command[:-1]) if value == "-i"))
-            self.assertIn("-filter_complex_script", command)
+            self.assertIn("-/filter_complex", command)
+            self.assertNotIn("-filter_complex_script", command)
             self.assertNotIn("-filter_complex", command)
             self.assertEqual(2.5, duration)
             self.assertTrue(all(path in command for path in stems))
