@@ -193,7 +193,7 @@ public class CutPipelineTests
         Assert.Equal((long)ranges.Count, result["count"]);
         Assert.True((double)result["expected_shorten"]! > 10.0, logs);
         var ops = (List<object?>)result["ops"]!;
-        Assert.Contains(ops, op => Equals(((Dictionary<string, object?>)op!)["k"], "Q"));
+        Assert.Contains(ops, op => ((Dictionary<string, object?>)op!).TryGetValue("k", out object? key) && Equals(key, "Q"));
         string project = (string)result["project_path"]!;
         Assert.Equal(Path.Combine(folder.Path, "素材", "导出"), Path.GetDirectoryName(project));
         Assert.EndsWith("_可编辑工程.prproj", project, StringComparison.Ordinal);

@@ -8,9 +8,10 @@
 |---|---|
 | `src/SmartCut.Core` | 纯算法和数据格式。数字、文本和哈希与 Python 版逐字节一致 |
 | `src/SmartCut.Bridge` | Premiere 桥（替代 `sync_server.py`） |
-| `src/SmartCut.Media` | FFmpeg：定位、按固定版本下载校验、列音轨、测电平、解码 16 kHz PCM、画面变化、素材身份 |
+| `src/SmartCut.Media` | FFmpeg：定位、按固定版本下载校验、列音轨、测电平、解码 16 kHz PCM、画面变化、素材身份、音频证据缓存、渲染成片 |
 | `src/SmartCut.Asr` | 语音识别引擎：SenseVoice（sherpa-onnx），模型按固定 SHA-256 下载 |
 | `src/SmartCut.Analyze` | 素材分析器：写出和 `index.py` 兼容的索引 |
+| `src/SmartCut.Pipeline` | 剪辑流水线：规则初剪、边界精修、切点定稿、出片、字幕、PR 智能剪辑 |
 | `src/SmartCut.Cli` | `smartcut.exe` 命令行入口 |
 | `tools/AsrSpike` | 语音识别引擎对比工具（不进主解决方案，只在 `asr-spike` 工作流里编译） |
 | `tests/SmartCut.Tests` | xUnit 测试；golden 测试拿 Python 的实际输出逐项对照 |
@@ -38,6 +39,48 @@
 - 默认仍用 Python 桥。设环境变量 `SMARTCUT_BRIDGE=dotnet`，并把 `smartcut.exe` 放到 `bin\smartcut\`（或用 `SMARTCUT_BRIDGE_EXE` 指定路径），SmartCut 启动时就改用 C# 桥；找不到时自动退回 Python 桥。
 
 CI 里有一个对拍测试：同时启动 `sync_server.py` 和 C# 桥，发同一组请求，要求状态码、响应头、JSON 和写出的文件完全一致。
+
+## 剪辑和出片（阶段 4）
+
+不用大模型的完整流水线：
+
+```
+smartcut cut 素材.mkv [--keep 75] [--mode gameplay|general] [--tracks 1,2] [--out 输出目录] [--index 索引目录]
+                      [--home SmartCut目录] [--reindex] [--no-render] [--xml]
+```
+
+1. **分析**：索引还新鲜（素材身份、识别配置签名都对得上）就复用，否则用 C# 分析器重建；
+2. **规则初剪**：保留全部台词，删掉没有台词的长段。多长算“长”跟着保留比例走（`cut_strength.no_dialogue_gap_seconds`：≤40% 删 1.8 秒以上、≤59% 删 2.5 秒、≤84% 删 4 秒、其余 6 秒），两端各留 0.25 秒气口；
+3. **边界精修**：逐词时间、所有选中音轨的能量活动、画面变化（`boundary_refiner.refine_spans`）；
+4. **切点定稿**：说话轨上的长静音、无对白硬约束、词/句收边、波形边缘吸附、再收词边、对齐帧，最后再做一次无对白遮罩；
+5. **出片**：单输入时间轴，原素材只解码一次；默认 1920 宽，选中音轨混成一条（`conf/autocut.json` 的 `render`），`export_stems` 打开时同时导出每条音轨的 WAV；
+6. **字幕和报告**：`<名字>_自动剪辑_字幕.srt`、`<名字>_自动任务.md`；`--xml` 另存一份 FCP7 XML 时间轴，Premiere 用“文件 → 导入”直接打开就是可编辑的剪辑点。
+
+每一步都按 `edit_plan` 的格式把剪辑计划写进 `索引/plans/`，哈希和 Python 的算法一致：同样的素材和设置再跑一次，计划文件完全相同。
+
+**PR 面板的一键智能剪辑**：在已经用 C# 桥（`SMARTCUT_BRIDGE=dotnet`）的基础上，再设 `SMARTCUT_SMART_EDIT=dotnet`（或 `smartcut bridge --dotnet-edit`），面板的“完整智能剪辑”就改走这条流水线。返回的保留段、删除区间、按键序列、工程路径和简繁两条字幕轨与 Python 版格式相同，面板和 host.jsx 不用改。默认仍走 Python 的模型剪辑。
+
+和 Python 版的区别：
+
+- Python 的智能剪辑由大模型挑内容（`model_editor`），没有大模型时的旧规则剪辑（`apply_cut_level`）也依赖剧本、去重和重录裁决。C# 版目前只做“留台词、删空段”，不挑内容；内容取舍等阶段 6 的大模型层；
+- 初剪之后的每一步都是 Python 代码的移植。CI 里有一个集成测试，在测试录音上同时跑 Python 的 `_WorkflowRun.refine_boundaries` / `finalize_cut_points` 和 C# 版，18 种组合（说话轨、保留比例、音轨选择）的结果逐段完全一致；
+- 暂不移植：模型辅助的切点重选、导演审片、转场（叠化、声音胶合、章节卡）、接缝音色对齐、烧字幕、ASS 字幕、贯穿底噪、BGM、响度统一、成片复审、逐轨审核；字幕的局部重听修复和上下文校对；
+- 判断索引是否新鲜时不比较大模型后端签名（规则流水线不用模型写的字段）；
+- 渲染时滤镜图写进文件，用 FFmpeg 7.0 起的 `-/filter_complex 文件` 读入。Python 用的 `-filter_complex_script` 在 `installer.py` 固定的 FFmpeg 版本里已经删掉（报 “Unrecognized option”），除此之外 FFmpeg 参数和 Python 逐字相同。
+
+| Python | C# |
+|---|---|
+| `edit_plan.py`：规范化 JSON、计划哈希、任务种子、按内容寻址写文件、素材指纹 | `Core.Editing.EditPlan` |
+| `autocut.load_conf`、`edit_modes` | `Core.Editing.EditConfig` |
+| `audio_evidence_cache.AudioEvidenceCache` | `Media.AudioEvidence` |
+| `_WorkflowRun.refine_boundaries` / `finalize_cut_points` / `close_timeline_boundaries` / `waveform_edge_spans` 和索引读取（`words`、`selected_tracks`、`speech_tracks`、`visual_boundaries`） | `Pipeline.CutSteps`、`Pipeline.IndexData` |
+| `autocut._single_select_timeline_cmd` 及其辅助函数、`_video_enc_args`、`out_resolution` | `Core.Render.RenderCommand` |
+| `autocut.render`（硬切）、`_nvenc_ok` | `Media.Renderer` |
+| `autocut.export_subs`（SRT）、`pr_subtitles.write_editable_tracks` | `Pipeline.SubtitleFiles` |
+| `export_xml.build_xml` | `Core.Premiere.FcpXml` |
+| `index.index_freshness` | `Pipeline.IndexFreshness` |
+| `pr_workflow.run`、`bridge_worker.smart_edit`、`sync_server.find_index` / `allocate_project_paths` | `Pipeline.PremiereSmartEdit` |
+| `autopilot.run_one` 的阶段编排（规则版） | `Pipeline.CutPipeline` |
 
 ## 素材分析（阶段 3）
 

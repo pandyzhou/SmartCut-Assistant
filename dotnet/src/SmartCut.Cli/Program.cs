@@ -121,7 +121,9 @@ static int RunBridge(string[] options)
         {
             string bridgeHome = Path.GetFullPath(home);
             var pythonWorker = new PythonWorker(bridgeHome, python ?? BridgeHost.DefaultPython(bridgeHome), runScript);
-            worker = new SmartEditOverride(pythonWorker, emit => PremiereSmartEdit.Run(bridgeHome, () => Recognizer(bridgeHome, Console.WriteLine), emit));
+            // Model download messages go to the panel's job log like every other step.
+            worker = new SmartEditOverride(pythonWorker, emit => PremiereSmartEdit.Run(
+                bridgeHome, () => Recognizer(bridgeHome, line => emit(new Dictionary<string, object?> { ["log"] = line })), emit));
         }
         host = BridgeHost.Start(new BridgeOptions(home, port, python, runScript, Worker: worker));
     }

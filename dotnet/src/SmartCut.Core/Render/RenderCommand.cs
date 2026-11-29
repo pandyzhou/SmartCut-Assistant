@@ -423,9 +423,11 @@ public static class RenderCommand
     }
 
     /// <summary>
-    /// The filter graph moved into a script file (_single_timeline_cmd's filter_script_path):
-    /// "-filter_complex graph" becomes "-filter_complex_script path"; the graph text to write
-    /// there (with a final newline) comes back too.
+    /// The filter graph moved into a script file (_single_timeline_cmd's filter_script_path), so a
+    /// long timeline never meets the Windows command-line limit: "-filter_complex graph" becomes
+    /// "-/filter_complex path" (FFmpeg 7.0 and later read an option's value from a file this way).
+    /// Python still writes "-filter_complex_script", which the pinned FFmpeg build no longer
+    /// knows ("Unrecognized option"). The graph text to write there (with a final newline) comes back too.
     /// </summary>
     public static (List<string> Command, string Script) WithFilterScript(IReadOnlyList<string> command, string scriptPath)
     {
@@ -437,7 +439,7 @@ public static class RenderCommand
         }
         string graph = result[position + 1];
         result.RemoveRange(position, 2);
-        result.InsertRange(position, ["-filter_complex_script", scriptPath]);
+        result.InsertRange(position, ["-/filter_complex", scriptPath]);
         return (result, graph + "\n");
     }
 
