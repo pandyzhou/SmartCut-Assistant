@@ -353,22 +353,16 @@ public static class SegmentEvidence
             }
             if (best is null)
             {
-                (bool, double, double)? bestKey = null;
+                // Python means to pick the largest overlap here, but its loop tests
+                // "if best is not None: break" before each candidate, so the first
+                // unused row with valid times always wins. Kept identical on purpose.
                 foreach (int idx in unused)
                 {
-                    double? ra = FloatOrNone(available[idx].GetValueOrDefault("start"));
-                    double? rb = FloatOrNone(available[idx].GetValueOrDefault("end"));
-                    if (ra is null || rb is null)
-                    {
-                        continue;
-                    }
-                    double overlap = Py.Max(0.0, Py.Min(end, rb.Value) - Py.Max(start, ra.Value));
-                    double distance = Math.Abs(start - ra.Value) + Math.Abs(end - rb.Value);
-                    (bool, double, double) key = (overlap > 0.0, overlap, -distance);
-                    if (bestKey is null || Greater(key, bestKey.Value))
+                    if (FloatOrNone(available[idx].GetValueOrDefault("start")) is not null
+                        && FloatOrNone(available[idx].GetValueOrDefault("end")) is not null)
                     {
                         best = idx;
-                        bestKey = key;
+                        break;
                     }
                 }
             }
@@ -396,10 +390,6 @@ public static class SegmentEvidence
         }
         return result;
     }
-
-    // Python tuple comparison of (bool, float, float).
-    private static bool Greater((bool, double, double) a, (bool, double, double) b) =>
-        a.Item1 != b.Item1 ? a.Item1 : a.Item2 != b.Item2 ? a.Item2 > b.Item2 : a.Item3 > b.Item3;
 
     private static double Number(object? value) => PyObj.Float(value) ?? double.NaN;
 }
