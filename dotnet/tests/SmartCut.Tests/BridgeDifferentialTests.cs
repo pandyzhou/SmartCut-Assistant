@@ -66,7 +66,9 @@ public class BridgeDifferentialTests
         string? repo = Environment.GetEnvironmentVariable("SMARTCUT_REPO");
         if (string.IsNullOrEmpty(python) || string.IsNullOrEmpty(repo))
         {
-            return; // Needs the Python checkout; CI provides it.
+            // Needs the Python checkout; in CI a missing setting must fail, not skip silently.
+            Assert.False(Environment.GetEnvironmentVariable("CI") == "true", "CI 里必须设置 SMARTCUT_PYTHON 和 SMARTCUT_REPO");
+            return;
         }
         string root = Directory.CreateTempSubdirectory("smartcut-diff-").FullName;
         Process? server = null;
