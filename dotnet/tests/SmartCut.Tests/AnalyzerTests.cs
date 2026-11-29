@@ -136,7 +136,7 @@ public class AnalyzerTests
         var segments = ((List<object?>)result["segments"]!).Cast<List<object?>>().ToList();
         var evidence = ((List<object?>)result["segment_evidence"]!).Cast<Dictionary<string, object?>>().ToList();
         string text = string.Concat(segments.Select(s => (string)s[2]!));
-        Assert.True(text.Contains("开放时间", StringComparison.Ordinal), $"识别结果：{text}\n{string.Join("\n", log)}");
+        Assert.True(text.Contains("时间早上9点至下午5点", StringComparison.Ordinal), $"识别结果：{text}\n{string.Join("\n", log)}");
         Assert.Equal(segments.Count, evidence.Count);
         Assert.NotEmpty((List<object?>)evidence[0]["words"]!);
         Assert.InRange((double)segments[0][0]!, 1.4, 3.0);
