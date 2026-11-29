@@ -22,7 +22,7 @@ sys.path.insert(1, HERE)
 
 MODULES = ("g_py_compat", "g_cut_strength", "g_pr_workflow", "g_autocut",
            "g_silence_trim", "g_boundary", "g_spans", "g_captions", "g_remap",
-           "g_opencc", "g_coords", "g_media", "g_asr_profile", "g_evidence", "g_terms")
+           "g_opencc", "g_coords", "g_media", "g_asr_profile", "g_evidence", "g_terms", "g_audio")
 
 
 def main(argv):
