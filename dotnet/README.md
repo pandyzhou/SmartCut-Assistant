@@ -51,6 +51,7 @@ CI 里有一个对拍测试：同时启动 `sync_server.py` 和 C# 桥，发同�
 - 设置页：大模型提供方、接口地址、API Key、模型名、超时（和 Python 版共用，校验规则相同）；语音识别模型状态和下载；工作目录。
 - API Key 用 Windows DPAPI（当前用户）加密后存在 `llm_api_key_dpapi`，明文 `llm_api_key` 清空。Python 的 `llm_config` 通过新加的 `secret_store.py` 读这份加密值；Python 设置页写的明文 Key 仍然优先。
 - 本地模型档位（设置页 → “本地模型档位…”）：移植 `llm_models` / `llm_config`。三个档位（Qwen3 4B / 8B / 14B），按魔搭 → Hugging Face → hf-mirror 的顺序下载，`.part` 断点续传且只从开始它的那个源续（换源就重下），大小和 SHA-256 都对才改名；“使用这个”写 `conf\llm.json`，内容和 Python 的 `select_model` 逐字节相同。用 `nvidia-smi` 读显存，推荐“显存需求 + 1 GB”放得下的最大档位，没有 N 卡推荐快速档。比 Python 多两处：SHA-256 不对的 `.part` 直接删掉（续下去也不会对）；已经下完但没来得及改名的 `.part` 直接校验改名，不再发请求。
+- 安装 PR 插件（主界面右上角）：移植 `pr_bridge_installer`。列出当前用户和两个系统 CEP 目录及各自的安装状态，检测已装的 Premiere（注册表和常见目录）；安装时先复制到暂存目录逐文件校验 SHA-256，旧版移到 extensions 外面的 `SmartCut-CEP备份`，切换后再校验一遍，任何一步失败都还原旧版；同一目录加锁防止两个安装同时进行；最后只在当前用户下写 CSXS.8–12 的 `PlayerDebugMode`。Python 的 15 个测试逐条移植，另外让 Python 的 `tree_hashes` 和 C# 对随软件的面板各算一遍哈希比对。
 - 和 Python 版的差别：读设置时不认识的键原样保留（Python 只留字符串值），文件整体替换写入；`%变量%` 展开用 Windows 规则。
 
 ## 剪辑和出片（阶段 4）

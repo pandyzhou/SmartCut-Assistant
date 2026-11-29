@@ -142,10 +142,13 @@ public sealed class MainWindow : Window
         outRow.Children.Add(browse);
         outRow.Children.Add(_outDir);
 
+        var panel = new Button { Content = "安装 PR 插件" };
+        panel.Click += async (_, _) => await new PanelInstallWindow(_home).ShowDialog(this);
         var title = new TextBlock { Text = "SmartCut 智能剪辑助手", FontSize = 20, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
         var header = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
-        DockPanel.SetDock(settings, Dock.Right);
-        header.Children.Add(settings);
+        var tools = Ui.Horizontal(panel, settings);
+        DockPanel.SetDock(tools, Dock.Right);
+        header.Children.Add(tools);
         header.Children.Add(title);
 
         var form = new StackPanel { Spacing = 2 };
