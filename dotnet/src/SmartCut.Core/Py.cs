@@ -93,6 +93,20 @@ public static partial class Py
         return result;
     }
 
+    /// <summary>Python <c>"%.Nf" % x</c>: fixed notation, the exact value rounded half to even.</summary>
+    public static string FormatFixed(double x, int digits)
+    {
+        if (double.IsNaN(x))
+        {
+            return "nan";
+        }
+        if (double.IsInfinity(x))
+        {
+            return x > 0 ? "inf" : "-inf";
+        }
+        return Round(x, digits).ToString("F" + digits.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
+    }
+
     /// <summary>Python float <c>x // y</c>: floor of the quotient, computed from fmod as CPython does.</summary>
     public static double FloorDiv(double x, double y) => DivMod(x, y).Quotient;
 

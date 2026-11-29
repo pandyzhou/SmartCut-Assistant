@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\SmartCut.Core\SmartCut.Core.csproj" />
+    <ProjectReference Include="..\..\src\SmartCut.Bridge\SmartCut.Bridge.csproj" />
   </ItemGroup>
 
   <ItemGroup>

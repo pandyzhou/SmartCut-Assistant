@@ -24,6 +24,16 @@
 
 `tools/golden/g_<模块>.py` 调用 Python 函数，记录输入和输出；C# 测试读这些 JSON，用同样的输入调用移植后的代码，要求结果完全相同（浮点数按位比较）。数据每次都在 CI 里从当前的 Python 代码现场生成，不提交进仓库。
 
+## Premiere 桥（阶段 2）
+
+`smartcut.exe bridge` 替代 `sync_server.py`，接口完全相同，PR 面板和 host.jsx 不用改：
+
+- 会话文件、令牌校验、来源检查、音轨设置、序列接收、请求日志、F9 热键由 C# 处理；智能剪辑任务的状态、日志、指纹冻结和交付核对也在 C# 里；
+- 转写、旧的单步 AI 剪辑、发按键、点时间轴，以及智能剪辑的实际计算，暂时由 `bridge_worker.py` 在 Python 里完成，每个请求一个子进程；
+- 默认仍用 Python 桥。设环境变量 `SMARTCUT_BRIDGE=dotnet`，并把 `smartcut.exe` 放到 `bin\smartcut\`（或用 `SMARTCUT_BRIDGE_EXE` 指定路径），SmartCut 启动时就改用 C# 桥；找不到时自动退回 Python 桥。
+
+CI 里有一个对拍测试：同时启动 `sync_server.py` 和 C# 桥，发同一组请求，要求状态码、响应头、JSON 和写出的文件完全一致。
+
 ## 已移植（阶段 1：纯算法）
 
 | Python | C# |

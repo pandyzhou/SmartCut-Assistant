@@ -1,5 +1,8 @@
+using System.Globalization;
+using System.Net.Sockets;
 using System.Reflection;
 using System.Text;
+using SmartCut.Bridge;
 
 Console.OutputEncoding = Encoding.UTF8;
 
@@ -8,6 +11,12 @@ const string Usage = """
 
     命令：
       version    显示版本
+      bridge     启动 Premiere 桥（替代 sync_server.py）
+                 --home 目录          SmartCut 所在目录（默认 SMARTCUT_HOME 或当前目录）
+                 --port 端口          默认 SMARTCUT_BRIDGE_PORT 或 17890
+                 --python 程序        运行 bridge_worker.py 的 Python（默认 .venv 里的）
+                 --python-run-script  Python 程序是打包版 SmartCut（用 --run-script 跑脚本）
+                 --parent-pid 进程号  这个进程退出时桥也退出
     """;
 
 string version = typeof(Program).Assembly
@@ -24,8 +33,93 @@ switch (args[0])
     case "version" or "--version":
         Console.WriteLine(version);
         return 0;
+    case "bridge":
+        return RunBridge(args[1..]);
     default:
         Console.Error.WriteLine($"未知命令：{args[0]}");
         Console.Error.WriteLine(Usage);
         return 2;
+}
+
+static int RunBridge(string[] options)
+{
+    string home = Environment.GetEnvironmentVariable("SMARTCUT_HOME") is { Length: > 0 } envHome ? envHome : Environment.CurrentDirectory;
+    int port = int.TryParse(Environment.GetEnvironmentVariable("SMARTCUT_BRIDGE_PORT"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int envPort) ? envPort : 17890;
+    string? python = null;
+    bool runScript = false;
+    int? parentPid = null;
+    for (int i = 0; i < options.Length; i++)
+    {
+        string option = options[i];
+        string Next() => i + 1 < options.Length ? options[++i] : throw new ArgumentException($"{option} 缺少取值");
+        try
+        {
+            switch (option)
+            {
+                case "--home":
+                    home = Next();
+                    break;
+                case "--port":
+                    port = int.Parse(Next(), CultureInfo.InvariantCulture);
+                    break;
+                case "--python":
+                    python = Next();
+                    break;
+                case "--python-run-script":
+                    runScript = true;
+                    break;
+                case "--parent-pid":
+                    parentPid = int.Parse(Next(), CultureInfo.InvariantCulture);
+                    break;
+                default:
+                    Console.Error.WriteLine($"未知选项：{option}");
+                    return 2;
+            }
+        }
+        catch (Exception ex) when (ex is ArgumentException or FormatException or OverflowException)
+        {
+            Console.Error.WriteLine(ex.Message);
+            return 2;
+        }
+    }
+
+    BridgeHost host;
+    try
+    {
+        host = BridgeHost.Start(new BridgeOptions(home, port, python, runScript));
+    }
+    catch (SocketException ex)
+    {
+        Console.Error.WriteLine($"端口 {port} 无法使用（可能已有一个 SmartCut 在运行）：{ex.Message}");
+        return 3;
+    }
+    using (host)
+    {
+        Console.WriteLine($"PR 桥已启动：http://127.0.0.1:{host.Port}/health");
+        using var stop = new CancellationTokenSource();
+        Console.CancelKeyPress += (_, e) =>
+        {
+            e.Cancel = true;
+            stop.Cancel();
+        };
+        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+        {
+            try
+            {
+                stop.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        };
+        if (parentPid is int pid)
+        {
+            BridgeHost.WaitForParentExit(pid, stop.Token);
+        }
+        else
+        {
+            stop.Token.WaitHandle.WaitOne();
+        }
+    }
+    return 0;
 }

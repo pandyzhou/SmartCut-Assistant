@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\SmartCut.Core\SmartCut.Core.csproj" />
+    <ProjectReference Include="..\SmartCut.Bridge\SmartCut.Bridge.csproj" />
   </ItemGroup>
 
 </Project>

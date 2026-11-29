@@ -25,6 +25,15 @@ def _start_pr_bridge_service() -> None:
     except Exception:
         pass
 
+    root = _root()
+    exe = _dotnet_bridge_exe(root)
+    if exe:
+        try:
+            _start_dotnet_bridge(exe, root)
+            return
+        except OSError:
+            pass  # fall back to the Python bridge below
+
     def serve():
         try:
             import sync_server
@@ -37,6 +46,43 @@ def _start_pr_bridge_service() -> None:
 
     import threading
     threading.Thread(target=serve, name="premiere-bridge", daemon=True).start()
+
+
+def _dotnet_bridge_exe(root):
+    """The C# Premiere bridge when the user opted in with SMARTCUT_BRIDGE=dotnet.
+
+    While the port is in progress the Python bridge stays the default. The
+    C# one is ``smartcut.exe`` from SMARTCUT_BRIDGE_EXE, or from bin/smartcut
+    beside the app; without it SmartCut keeps using the Python bridge.
+    """
+    if os.environ.get("SMARTCUT_BRIDGE", "").strip().lower() != "dotnet":
+        return None
+    candidates = (
+        os.environ.get("SMARTCUT_BRIDGE_EXE") or "",
+        os.path.join(root, "bin", "smartcut", "smartcut.exe"),
+        os.path.join(root, "bin", "smartcut.exe"),
+    )
+    for path in candidates:
+        if path and os.path.isfile(path):
+            return path
+    return None
+
+
+def _start_dotnet_bridge(exe, root):
+    """Start the C# bridge; it exits by itself when this app does."""
+    import subprocess
+    command = [exe, "bridge", "--home", root, "--python", sys.executable,
+               "--parent-pid", str(os.getpid())]
+    if getattr(sys, "frozen", False):
+        # The packaged app runs Python scripts itself (see run_script).
+        command.append("--python-run-script")
+    port = os.environ.get("SMARTCUT_BRIDGE_PORT", "").strip()
+    if port:
+        command += ["--port", port]
+    subprocess.Popen(
+        command, cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 
 def _root() -> str:

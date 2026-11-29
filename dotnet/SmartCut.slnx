@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/SmartCut.Core/SmartCut.Core.csproj" />
+    <Project Path="src/SmartCut.Bridge/SmartCut.Bridge.csproj" />
     <Project Path="src/SmartCut.Cli/SmartCut.Cli.csproj" />
   </Folder>
   <Folder Name="/tests/">

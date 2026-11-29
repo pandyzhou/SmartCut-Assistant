@@ -45,6 +45,10 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "10.0.x"
+      # The bridge's differential test runs the real sync_server.py (standard library only).
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
       - uses: actions/download-artifact@v8
         with:
           name: golden
@@ -56,6 +60,9 @@ jobs:
         working-directory: dotnet
         env:
           SMARTCUT_GOLDEN_DIR: ${{ github.workspace }}/golden-out
+          SMARTCUT_PYTHON: python
+          SMARTCUT_REPO: ${{ github.workspace }}
+          PYTHONUTF8: "1"
         run: dotnet test SmartCut.slnx -c Release --no-build
 
   publish:

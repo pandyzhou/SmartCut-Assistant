@@ -80,6 +80,152 @@ public static class PyJson
         }
     }
 
+    /// <summary>
+    /// <c>json.dumps(value, ensure_ascii=False, indent=2)</c>: dictionaries keep their insertion
+    /// order, as Python dicts do; only control characters, quotes and backslashes are escaped.
+    /// </summary>
+    public static string DumpsIndented(object? value, int indent = 2)
+    {
+        var sb = new StringBuilder();
+        WriteIndented(sb, value, indent, 0);
+        return sb.ToString();
+    }
+
+    private static void WriteIndented(StringBuilder sb, object? value, int indent, int level)
+    {
+        switch (value)
+        {
+            case IDictionary<string, object?> map:
+                if (map.Count == 0)
+                {
+                    sb.Append("{}");
+                    return;
+                }
+                sb.Append('{');
+                bool firstKey = true;
+                foreach (var (key, item) in map)
+                {
+                    sb.Append(firstKey ? "" : ",").Append('\n').Append(' ', indent * (level + 1));
+                    firstKey = false;
+                    WriteUnicodeString(sb, key);
+                    sb.Append(": ");
+                    WriteIndented(sb, item, indent, level + 1);
+                }
+                sb.Append('\n').Append(' ', indent * level).Append('}');
+                return;
+            case string s:
+                WriteUnicodeString(sb, s);
+                return;
+            case IEnumerable items when value is not string:
+                var list = items.Cast<object?>().ToList();
+                if (list.Count == 0)
+                {
+                    sb.Append("[]");
+                    return;
+                }
+                sb.Append('[');
+                for (int i = 0; i < list.Count; i++)
+                {
+                    sb.Append(i == 0 ? "" : ",").Append('\n').Append(' ', indent * (level + 1));
+                    WriteIndented(sb, list[i], indent, level + 1);
+                }
+                sb.Append('\n').Append(' ', indent * level).Append(']');
+                return;
+            default:
+                Write(sb, value);
+                return;
+        }
+    }
+
+    /// <summary>A JSON string as ensure_ascii=False writes it: other characters stay as they are.</summary>
+    private static void WriteUnicodeString(StringBuilder sb, string s)
+    {
+        sb.Append('"');
+        foreach (char c in s)
+        {
+            switch (c)
+            {
+                case '"':
+                    sb.Append("\\\"");
+                    break;
+                case '\\':
+                    sb.Append("\\\\");
+                    break;
+                case '\n':
+                    sb.Append("\\n");
+                    break;
+                case '\r':
+                    sb.Append("\\r");
+                    break;
+                case '\t':
+                    sb.Append("\\t");
+                    break;
+                case '\b':
+                    sb.Append("\\b");
+                    break;
+                case '\f':
+                    sb.Append("\\f");
+                    break;
+                default:
+                    if (c < ' ')
+                    {
+                        sb.Append("\\u").Append(((int)c).ToString("x4", CultureInfo.InvariantCulture));
+                    }
+                    else
+                    {
+                        sb.Append(c);
+                    }
+                    break;
+            }
+        }
+        sb.Append('"');
+    }
+
+    /// <summary><c>json.dumps(value, ensure_ascii=False)</c> with the default separators (", " and ": "), keys in insertion order.</summary>
+    public static string DumpsUnicode(object? value)
+    {
+        var sb = new StringBuilder();
+        WriteUnicode(sb, value);
+        return sb.ToString();
+    }
+
+    private static void WriteUnicode(StringBuilder sb, object? value)
+    {
+        switch (value)
+        {
+            case IDictionary<string, object?> map:
+                sb.Append('{');
+                bool firstKey = true;
+                foreach (var (key, item) in map)
+                {
+                    sb.Append(firstKey ? "" : ", ");
+                    firstKey = false;
+                    WriteUnicodeString(sb, key);
+                    sb.Append(": ");
+                    WriteUnicode(sb, item);
+                }
+                sb.Append('}');
+                return;
+            case string s:
+                WriteUnicodeString(sb, s);
+                return;
+            case IEnumerable items when value is not string:
+                sb.Append('[');
+                bool firstItem = true;
+                foreach (object? item in items)
+                {
+                    sb.Append(firstItem ? "" : ", ");
+                    firstItem = false;
+                    WriteUnicode(sb, item);
+                }
+                sb.Append(']');
+                return;
+            default:
+                Write(sb, value);
+                return;
+        }
+    }
+
     /// <summary>A float as json.dumps writes it: Python's repr, NaN and Infinity spelled the JSON way.</summary>
     public static string Float(double d)
     {
