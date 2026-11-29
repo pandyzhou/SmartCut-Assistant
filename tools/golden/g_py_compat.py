@@ -88,6 +88,7 @@ def _float_case(value):
         "kind": "float", "x": value, "repr": repr(value),
         "round0": round(value, 0), "round3": round(value, 3),
         "round6": round(value, 6),
+        "g": format(value, "g"), "f2": "%.2f" % value, "f6": "%.6f" % value,
     }
     if abs(value) < 2.0 ** 53:
         case["round_int"] = round(value)

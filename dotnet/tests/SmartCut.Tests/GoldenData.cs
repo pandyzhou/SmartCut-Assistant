@@ -11,15 +11,15 @@ namespace SmartCut.Tests;
 /// </summary>
 internal static class GoldenData
 {
+    /// <summary>The folder run_all.py wrote into (media files the golden job made sit in its media subfolder).</summary>
+    public static string Dir => Environment.GetEnvironmentVariable("SMARTCUT_GOLDEN_DIR") is { Length: > 0 } dir && !string.IsNullOrWhiteSpace(dir)
+        ? dir
+        : throw new InvalidOperationException(
+            "没有设置 SMARTCUT_GOLDEN_DIR：golden 数据由 CI 里的 tools/golden/run_all.py 从 Python 代码生成");
+
     public static IReadOnlyList<JsonElement> Cases(string module)
     {
-        string? dir = Environment.GetEnvironmentVariable("SMARTCUT_GOLDEN_DIR");
-        if (string.IsNullOrWhiteSpace(dir))
-        {
-            throw new InvalidOperationException(
-                "没有设置 SMARTCUT_GOLDEN_DIR：golden 数据由 CI 里的 tools/golden/run_all.py 从 Python 代码生成");
-        }
-        using JsonDocument doc = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(dir, module + ".json")));
+        using JsonDocument doc = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(Dir, module + ".json")));
         return doc.RootElement.GetProperty("cases").EnumerateArray().Select(c => c.Clone()).ToList();
     }
 

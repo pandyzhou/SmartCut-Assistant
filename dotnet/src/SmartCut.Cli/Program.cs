@@ -3,6 +3,8 @@ using System.Net.Sockets;
 using System.Reflection;
 using System.Text;
 using SmartCut.Bridge;
+using SmartCut.Core;
+using SmartCut.Media;
 
 Console.OutputEncoding = Encoding.UTF8;
 
@@ -17,6 +19,8 @@ const string Usage = """
                  --python 程序        运行 bridge_worker.py 的 Python（默认 .venv 里的）
                  --python-run-script  Python 程序是打包版 SmartCut（用 --run-script 跑脚本）
                  --parent-pid 进程号  这个进程退出时桥也退出
+      probe      列出媒体文件的音轨并测电平：smartcut probe 文件 [--home 目录]
+      ffmpeg     检查 FFmpeg，缺了就下载固定版本并校验：smartcut ffmpeg [--home 目录]
     """;
 
 string version = typeof(Program).Assembly
@@ -35,6 +39,10 @@ switch (args[0])
         return 0;
     case "bridge":
         return RunBridge(args[1..]);
+    case "probe":
+        return RunProbe(args[1..]);
+    case "ffmpeg":
+        return await RunFfmpeg(args[1..]);
     default:
         Console.Error.WriteLine($"未知命令：{args[0]}");
         Console.Error.WriteLine(Usage);
@@ -122,4 +130,79 @@ static int RunBridge(string[] options)
         }
     }
     return 0;
+}
+
+static string HomeFrom(string[] options, out List<string> rest)
+{
+    string home = Environment.GetEnvironmentVariable("SMARTCUT_HOME") is { Length: > 0 } envHome ? envHome : Environment.CurrentDirectory;
+    rest = [];
+    for (int i = 0; i < options.Length; i++)
+    {
+        if (options[i] == "--home" && i + 1 < options.Length)
+        {
+            home = options[++i];
+        }
+        else
+        {
+            rest.Add(options[i]);
+        }
+    }
+    return home;
+}
+
+static int RunProbe(string[] options)
+{
+    string home = HomeFrom(options, out List<string> rest);
+    if (rest.Count != 1)
+    {
+        Console.Error.WriteLine("用法：smartcut probe 媒体文件 [--home 目录]");
+        return 2;
+    }
+    string path = rest[0];
+    if (!File.Exists(path))
+    {
+        Console.Error.WriteLine($"文件不存在：{path}");
+        return 2;
+    }
+    try
+    {
+        string ffmpeg = Ffmpeg.Find(home);
+        MediaInfo info = MediaProbe.Probe(path, ffmpeg);
+        List<TrackLevel> levels = TrackLevels.Probe(path, ffmpeg: ffmpeg, info: info);
+        var report = new Dictionary<string, object?>
+        {
+            ["file"] = Path.GetFullPath(path),
+            ["info"] = info.ToPython(),
+            ["levels"] = levels.Select(level => (object?)level.ToPython()).ToList(),
+        };
+        Console.WriteLine(PyJson.DumpsIndented(report));
+        return 0;
+    }
+    catch (FileNotFoundException ex)
+    {
+        Console.Error.WriteLine(ex.Message);
+        return 3;
+    }
+}
+
+static async Task<int> RunFfmpeg(string[] options)
+{
+    string home = HomeFrom(options, out List<string> rest);
+    if (rest.Count != 0)
+    {
+        Console.Error.WriteLine("用法：smartcut ffmpeg [--home 目录]");
+        return 2;
+    }
+    long lastShown = -1;
+    var progress = new Progress<(long Done, long Total)>(p =>
+    {
+        long percent = p.Total > 0 ? p.Done * 100 / p.Total : -1;
+        if (percent != lastShown && percent % 10 == 0)
+        {
+            lastShown = percent;
+            Console.WriteLine($"  {percent}%");
+        }
+    });
+    bool ok = await FfmpegInstaller.InstallAsync(Path.GetFullPath(home), Console.WriteLine, progress);
+    return ok ? 0 : 1;
 }

@@ -7,6 +7,8 @@
 | 目录 | 内容 |
 |---|---|
 | `src/SmartCut.Core` | 纯算法和数据格式。数字、文本和哈希与 Python 版逐字节一致 |
+| `src/SmartCut.Bridge` | Premiere 桥（替代 `sync_server.py`） |
+| `src/SmartCut.Media` | FFmpeg：定位、按固定版本下载校验、列音轨、测电平、解码 16 kHz PCM |
 | `src/SmartCut.Cli` | `smartcut.exe` 命令行入口 |
 | `tests/SmartCut.Tests` | xUnit 测试；golden 测试拿 Python 的实际输出逐项对照 |
 
@@ -33,6 +35,25 @@
 - 默认仍用 Python 桥。设环境变量 `SMARTCUT_BRIDGE=dotnet`，并把 `smartcut.exe` 放到 `bin\smartcut\`（或用 `SMARTCUT_BRIDGE_EXE` 指定路径），SmartCut 启动时就改用 C# 桥；找不到时自动退回 Python 桥。
 
 CI 里有一个对拍测试：同时启动 `sync_server.py` 和 C# 桥，发同一组请求，要求状态码、响应头、JSON 和写出的文件完全一致。
+
+## 媒体处理（阶段 3）
+
+`SmartCut.Media` 移植了 Python 里调用 FFmpeg 的部分，传给 FFmpeg 的参数和 Python 逐字相同：
+
+| Python | C# |
+|---|---|
+| `index.find_ffmpeg` | `Ffmpeg.Find`（另认 `SMARTCUT_FFMPEG` 环境变量和 `smartcut.exe` 旁边的 FFmpeg） |
+| `installer.ensure_ffmpeg`：固定的 BtbN 构建，字节数和 SHA-256 都对才解压 | `FfmpegInstaller` |
+| `index.probe_streams`：解析 `ffmpeg -i` 的输出，列出每条音轨和视频轨 | `MediaProbe` |
+| `autocut.probe_track_levels`：每条音轨在 15%/45%/75% 处取样测电平 | `TrackLevels` |
+| `index.extract_audio_wav` / `load_audio_mono16k` / `load_audio_window_mono16k` | `AudioDecoder`（直接读 FFmpeg 的输出，不落临时 WAV） |
+
+命令行：
+
+- `smartcut probe 文件`：列出音轨并测电平，输出 JSON；
+- `smartcut ffmpeg`：检查 `bin\ffmpeg.exe`，没有就下载固定版本并校验。
+
+CI 的两个测试阶段都会下载 `installer.py` 里固定的 FFmpeg（有缓存）。golden 阶段用它生成几段测试媒体（多音轨 MKV、中文文件名的 MP4、5.1/7.1 环绕声、无音轨视频等），记录 Python 的探测、电平和解码结果；C# 用同一个 FFmpeg 处理同样的文件，解码出的 PCM 要逐字节相同（比 SHA-256）。
 
 ## 已移植（阶段 1：纯算法）
 

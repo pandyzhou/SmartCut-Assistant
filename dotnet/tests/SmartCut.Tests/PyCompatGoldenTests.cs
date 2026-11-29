@@ -102,6 +102,17 @@ public class PyCompatGoldenTests
             double got = Py.Round(x, digits);
             bad.Check(GoldenData.Same(want, got), () => $"round({repr}, {digits}) 应为 {Py.Repr(want)}，C# 得到 {Py.Repr(got)}");
         }
+        foreach ((string key, Func<string> format) in new (string, Func<string>)[]
+                 {
+                     ("g", () => Py.FormatG(x)),
+                     ("f2", () => Py.FormatFixed(x, 2)),
+                     ("f6", () => Py.FormatFixed(x, 6)),
+                 })
+        {
+            string want = c.GetProperty(key).GetString()!;
+            string got = GoldenData.Try(format);
+            bad.Check(got == want, () => $"{key} 格式化 {repr} 应为 {want}，C# 得到 {got}");
+        }
         if (c.TryGetProperty("round_int", out JsonElement whole))
         {
             long want = long.Parse(whole.GetRawText(), CultureInfo.InvariantCulture);

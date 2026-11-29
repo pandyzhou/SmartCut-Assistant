@@ -22,7 +22,7 @@ sys.path.insert(1, HERE)
 
 MODULES = ("g_py_compat", "g_cut_strength", "g_pr_workflow", "g_autocut",
            "g_silence_trim", "g_boundary", "g_spans", "g_captions", "g_remap",
-           "g_opencc", "g_coords")
+           "g_opencc", "g_coords", "g_media")
 
 
 def main(argv):
@@ -31,6 +31,8 @@ def main(argv):
         return 2
     out_dir = os.path.abspath(argv[1])
     os.makedirs(out_dir, exist_ok=True)
+    # Modules that make files for the C# tests (g_media's media files) put them here.
+    os.environ["SMARTCUT_GOLDEN_OUT"] = out_dir
     for module_name in MODULES:
         module = __import__(module_name)
         cases = module.cases()

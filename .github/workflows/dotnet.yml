@@ -2,6 +2,8 @@ name: dotnet
 
 # The C# port: Python reference outputs, then build + golden tests, then a
 # single-file smartcut.exe. All compiling happens here, never on a local machine.
+# Both test stages get the FFmpeg build installer.py pins, so the Python and C#
+# media code run the same ffmpeg on the same files.
 
 on:
   push:
@@ -26,6 +28,18 @@ jobs:
           cache: pip
       - name: Install dependencies
         run: python -m pip install -r requirements.txt -c constraints-runtime.txt
+      - name: Pinned FFmpeg build
+        id: ffsrc
+        run: python tools/ci/ffmpeg_source.py >> $env:GITHUB_OUTPUT
+      - uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/ffmpeg/ffmpeg.zip
+          key: ffmpeg-${{ steps.ffsrc.outputs.sha256 }}
+      - name: Get FFmpeg
+        shell: pwsh
+        run: >-
+          tools/ci/get-ffmpeg.ps1 -Url "${{ steps.ffsrc.outputs.url }}" -Size ${{ steps.ffsrc.outputs.size }}
+          -Sha256 ${{ steps.ffsrc.outputs.sha256 }} -Dir "${{ runner.temp }}/ffmpeg"
       - name: Dump reference outputs
         run: python tools/golden/run_all.py golden-out
       - uses: actions/upload-artifact@v7
@@ -49,6 +63,18 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+      - name: Pinned FFmpeg build (media tests, installer test)
+        id: ffsrc
+        run: python tools/ci/ffmpeg_source.py >> $env:GITHUB_OUTPUT
+      - uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/ffmpeg/ffmpeg.zip
+          key: ffmpeg-${{ steps.ffsrc.outputs.sha256 }}
+      - name: Get FFmpeg
+        shell: pwsh
+        run: >-
+          tools/ci/get-ffmpeg.ps1 -Url "${{ steps.ffsrc.outputs.url }}" -Size ${{ steps.ffsrc.outputs.size }}
+          -Sha256 ${{ steps.ffsrc.outputs.sha256 }} -Dir "${{ runner.temp }}/ffmpeg"
       - uses: actions/download-artifact@v8
         with:
           name: golden

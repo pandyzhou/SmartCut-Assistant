@@ -107,6 +107,102 @@ public static partial class Py
         return Round(x, digits).ToString("F" + digits.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
     }
 
+    /// <summary>
+    /// Python <c>format(x, "g")</c> (also <c>f"{x:g}"</c>): the exact value rounded half to even
+    /// to six significant digits, trailing zeros dropped, exponent notation below 1e-4 or from 1e6.
+    /// </summary>
+    public static string FormatG(double x)
+    {
+        const int Precision = 6;
+        if (double.IsNaN(x))
+        {
+            return "nan";
+        }
+        if (double.IsInfinity(x))
+        {
+            return x > 0 ? "inf" : "-inf";
+        }
+        if (x == 0)
+        {
+            return double.IsNegative(x) ? "-0" : "0";
+        }
+        long bits = BitConverter.DoubleToInt64Bits(x);
+        int biased = (int)((bits >> 52) & 0x7FF);
+        long fraction = bits & 0xF_FFFF_FFFF_FFFFL;
+        BigInteger numerator = biased == 0 ? fraction : fraction | (1L << 52);
+        int binaryExponent = biased == 0 ? -1074 : biased - 1075;
+        BigInteger denominator = BigInteger.One;
+        if (binaryExponent >= 0)
+        {
+            numerator <<= binaryExponent;
+        }
+        else
+        {
+            denominator <<= -binaryExponent;
+        }
+
+        // |x| = numerator / denominator exactly; find e with 10^e <= |x| < 10^(e+1).
+        int e = (int)Math.Floor(Math.Log10(Math.Abs(x)));
+        while (Compare(numerator, denominator, e) < 0)
+        {
+            e--;
+        }
+        while (Compare(numerator, denominator, e + 1) >= 0)
+        {
+            e++;
+        }
+
+        int scale = Precision - 1 - e;
+        BigInteger top = scale >= 0 ? numerator * BigInteger.Pow(10, scale) : numerator;
+        BigInteger bottom = scale >= 0 ? denominator : denominator * BigInteger.Pow(10, -scale);
+        BigInteger quotient = BigInteger.DivRem(top, bottom, out BigInteger remainder);
+        int half = (remainder * 2).CompareTo(bottom);
+        if (half > 0 || (half == 0 && !quotient.IsEven))
+        {
+            quotient += 1;
+        }
+        if (quotient == BigInteger.Pow(10, Precision))
+        {
+            quotient /= 10;
+            e++;
+        }
+        string digits = quotient.ToString(CultureInfo.InvariantCulture).TrimEnd('0');
+
+        var sb = new StringBuilder();
+        if (x < 0)
+        {
+            sb.Append('-');
+        }
+        if (e < -4 || e >= Precision)
+        {
+            sb.Append(digits[0]);
+            if (digits.Length > 1)
+            {
+                sb.Append('.').Append(digits, 1, digits.Length - 1);
+            }
+            sb.Append('e').Append(e < 0 ? '-' : '+')
+              .Append(Math.Abs(e).ToString("00", CultureInfo.InvariantCulture));
+        }
+        else if (e < 0)
+        {
+            sb.Append("0.").Append('0', -e - 1).Append(digits);
+        }
+        else if (digits.Length <= e + 1)
+        {
+            sb.Append(digits).Append('0', e + 1 - digits.Length);
+        }
+        else
+        {
+            sb.Append(digits, 0, e + 1).Append('.').Append(digits, e + 1, digits.Length - e - 1);
+        }
+        return sb.ToString();
+
+        // Sign of numerator/denominator - 10^power.
+        static int Compare(BigInteger numerator, BigInteger denominator, int power) => power >= 0
+            ? numerator.CompareTo(denominator * BigInteger.Pow(10, power))
+            : (numerator * BigInteger.Pow(10, -power)).CompareTo(denominator);
+    }
+
     /// <summary>Python float <c>x // y</c>: floor of the quotient, computed from fmod as CPython does.</summary>
     public static double FloorDiv(double x, double y) => DivMod(x, y).Quotient;
 
