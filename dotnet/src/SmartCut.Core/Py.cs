@@ -93,6 +93,47 @@ public static partial class Py
         return result;
     }
 
+    /// <summary>Python float <c>x // y</c>: floor of the quotient, computed from fmod as CPython does.</summary>
+    public static double FloorDiv(double x, double y) => DivMod(x, y).Quotient;
+
+    /// <summary>Python float <c>x % y</c>: the remainder with the sign of y.</summary>
+    public static double Mod(double x, double y) => DivMod(x, y).Remainder;
+
+    private static (double Quotient, double Remainder) DivMod(double x, double y)
+    {
+        double mod = CFmod(x, y);
+        double div = (x - mod) / y;
+        if (mod != 0)
+        {
+            if ((y < 0) != (mod < 0))
+            {
+                mod += y;
+                div -= 1.0;
+            }
+        }
+        else
+        {
+            mod = Math.CopySign(0.0, y);
+        }
+        double floorDiv;
+        if (div != 0)
+        {
+            floorDiv = Math.Floor(div);
+            if (div - floorDiv > 0.5)
+            {
+                floorDiv += 1.0;
+            }
+        }
+        else
+        {
+            floorDiv = Math.CopySign(0.0, x / y);
+        }
+        return (floorDiv, mod);
+    }
+
+    /// <summary>C fmod: the remainder with the sign of x (C#'s % on doubles).</summary>
+    private static double CFmod(double x, double y) => x % y;
+
     /// <summary>Python <c>round(x)</c>: the nearest integer, halves to even.</summary>
     public static long RoundToInteger(double x) => checked((long)Math.Round(x, MidpointRounding.ToEven));
 

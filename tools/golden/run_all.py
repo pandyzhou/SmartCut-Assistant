@@ -21,7 +21,7 @@ sys.path.insert(0, ROOT)
 sys.path.insert(1, HERE)
 
 MODULES = ("g_py_compat", "g_cut_strength", "g_pr_workflow", "g_autocut",
-           "g_silence_trim", "g_boundary", "g_spans")
+           "g_silence_trim", "g_boundary", "g_spans", "g_captions")
 
 
 def main(argv):
