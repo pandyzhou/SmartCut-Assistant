@@ -30,3 +30,10 @@ LICENSES/** whitespace=-trailing-space,-blank-at-eof
 *.7z binary
 *.pdf binary
 
+
+# .NET project files.
+*.csproj text eol=lf
+*.props text eol=lf
+*.targets text eol=lf
+*.slnx text eol=lf
+*.axaml text eol=lf

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>smartcut</AssemblyName>
+    <RootNamespace>SmartCut.Cli</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SmartCut.Core\SmartCut.Core.csproj" />
+  </ItemGroup>
+
+</Project>

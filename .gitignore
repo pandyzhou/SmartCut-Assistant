@@ -119,3 +119,10 @@ _last_packaged_deploy_backup.txt
 Thumbs.db
 Desktop.ini
 
+
+# .NET port (dotnet/); build output stays out of the repository
+dotnet/**/obj/
+dotnet/**/TestResults/
+publish/
+golden-out/
+*.trx

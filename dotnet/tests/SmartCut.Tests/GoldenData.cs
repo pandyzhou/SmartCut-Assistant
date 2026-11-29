@@ -1,0 +1,121 @@
+using System.Globalization;
+using System.Text.Json;
+using SmartCut.Core;
+using SmartCut.Core.Premiere;
+
+namespace SmartCut.Tests;
+
+/// <summary>
+/// The reference outputs tools/golden/run_all.py takes from the Python code in CI,
+/// in the folder SMARTCUT_GOLDEN_DIR names.
+/// </summary>
+internal static class GoldenData
+{
+    public static IReadOnlyList<JsonElement> Cases(string module)
+    {
+        string? dir = Environment.GetEnvironmentVariable("SMARTCUT_GOLDEN_DIR");
+        if (string.IsNullOrWhiteSpace(dir))
+        {
+            throw new InvalidOperationException(
+                "没有设置 SMARTCUT_GOLDEN_DIR：golden 数据由 CI 里的 tools/golden/run_all.py 从 Python 代码生成");
+        }
+        using JsonDocument doc = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(dir, module + ".json")));
+        return doc.RootElement.GetProperty("cases").EnumerateArray().Select(c => c.Clone()).ToList();
+    }
+
+    /// <summary>A JSON number exactly as Python wrote it (Python writes the shortest repr, which reads back exactly).</summary>
+    public static double Number(JsonElement e) =>
+        double.Parse(e.GetRawText(), NumberStyles.Float, CultureInfo.InvariantCulture);
+
+    /// <summary>Bit-for-bit the same double, so 0.0 and -0.0 count as different.</summary>
+    public static bool Same(double a, double b) => BitConverter.DoubleToInt64Bits(a) == BitConverter.DoubleToInt64Bits(b);
+
+    public static bool Same(double? a, double? b) => a is null ? b is null : b is not null && Same(a.Value, b.Value);
+
+    /// <summary>Runs a conversion, turning an exception into text that shows up in the mismatch.</summary>
+    public static string Try(Func<string> run)
+    {
+        try
+        {
+            return run();
+        }
+        catch (Exception ex)
+        {
+            return $"<{ex.GetType().Name}: {ex.Message}>";
+        }
+    }
+
+    public static string Str(JsonElement obj, string key) =>
+        obj.TryGetProperty(key, out JsonElement v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
+
+    /// <summary>Python's _number(row.get(key)): float() of the value, 0.0 where that fails.</summary>
+    public static double Num(JsonElement obj, string key) =>
+        obj.TryGetProperty(key, out JsonElement v) ? PyJson.ToFloat(v) ?? 0.0 : 0.0;
+
+    /// <summary>Python's int(row.get(key) or 0) for the integer values the golden data uses.</summary>
+    public static long Int(JsonElement obj, string key) =>
+        obj.TryGetProperty(key, out JsonElement v) && v.ValueKind == JsonValueKind.Number
+            ? (long)Math.Truncate(Number(v))
+            : 0;
+
+    public static bool? Bool(JsonElement obj, string key) =>
+        obj.TryGetProperty(key, out JsonElement v) && v.ValueKind is JsonValueKind.True or JsonValueKind.False
+            ? v.GetBoolean()
+            : (bool?)null;
+
+    public static PrClip Clip(JsonElement c) => new(
+        Str(c, "kind"), Int(c, "track"), Num(c, "start"), Num(c, "end"), Num(c, "in"), Num(c, "out"),
+        Str(c, "name"), Str(c, "path"));
+
+    public static List<PrClip> Clips(JsonElement array) => array.EnumerateArray().Select(Clip).ToList();
+
+    /// <summary>Spans from [[a, b], ...] rows; rows with fewer than two numbers are skipped, as Python's IndexError does.</summary>
+    public static List<Interval> Spans(JsonElement rows) => rows.EnumerateArray()
+        .Select(row => row.EnumerateArray().Select(Number).ToArray())
+        .Where(row => row.Length >= 2)
+        .Select(row => new Interval(row[0], row[1]))
+        .ToList();
+
+    /// <summary>A sequence dict as sequence_fingerprint reads it: None and {} both mean nothing.</summary>
+    public static PrSequence? Sequence(JsonElement e)
+    {
+        if (e.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+        var tracks = e.TryGetProperty("tracks", out JsonElement t) && t.ValueKind == JsonValueKind.Array
+            ? t.EnumerateArray().Select(x => new PrTrack(Str(x, "kind"), Int(x, "track"), Bool(x, "muted"))).ToList()
+            : new List<PrTrack>();
+        var clips = e.TryGetProperty("clips", out JsonElement c) && c.ValueKind == JsonValueKind.Array
+            ? Clips(c)
+            : new List<PrClip>();
+        return new PrSequence(Array.Empty<string>(), Str(e, "name"), Str(e, "project_path"), clips, tracks);
+    }
+
+    public static string Show(IEnumerable<Interval> spans) =>
+        "[" + string.Join(", ", spans.Select(s => $"[{Py.Repr(s.Start)}, {Py.Repr(s.End)}]")) + "]";
+}
+
+/// <summary>Collects every difference from Python so one run shows them all.</summary>
+internal sealed class Mismatches(string module)
+{
+    private readonly List<string> _failures = [];
+    private int _checked;
+
+    public void Check(bool ok, Func<string> describe)
+    {
+        _checked++;
+        if (!ok)
+        {
+            _failures.Add(describe());
+        }
+    }
+
+    public void AssertNone()
+    {
+        Assert.True(_checked > 0, $"{module}：没有读到任何用例");
+        Assert.True(
+            _failures.Count == 0,
+            $"{module}：{_failures.Count}/{_checked} 项和 Python 不一致：\n" + string.Join("\n", _failures.Take(30)));
+    }
+}

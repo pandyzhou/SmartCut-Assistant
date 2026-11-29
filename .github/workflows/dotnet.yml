@@ -1,0 +1,78 @@
+name: dotnet
+
+# The C# port: Python reference outputs, then build + golden tests, then a
+# single-file smartcut.exe. All compiling happens here, never on a local machine.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  golden:
+    name: Python reference outputs
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Dump reference outputs
+        run: python tools/golden/run_all.py golden-out
+      - uses: actions/upload-artifact@v7
+        with:
+          name: golden
+          path: golden-out
+          if-no-files-found: error
+          retention-days: 7
+
+  test:
+    name: Build and test
+    needs: golden
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "10.0.x"
+      - uses: actions/download-artifact@v8
+        with:
+          name: golden
+          path: golden-out
+      - name: Build
+        working-directory: dotnet
+        run: dotnet build SmartCut.slnx -c Release
+      - name: Test
+        working-directory: dotnet
+        env:
+          SMARTCUT_GOLDEN_DIR: ${{ github.workspace }}/golden-out
+        run: dotnet test SmartCut.slnx -c Release --no-build
+
+  publish:
+    name: Publish smartcut.exe
+    needs: test
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "10.0.x"
+      - name: Publish single-file exe
+        working-directory: dotnet
+        run: >-
+          dotnet publish src/SmartCut.Cli/SmartCut.Cli.csproj -c Release -r win-x64
+          --self-contained -p:PublishSingleFile=true -o ../publish
+      - uses: actions/upload-artifact@v7
+        with:
+          name: smartcut-win-x64
+          path: publish
+          if-no-files-found: error
+          retention-days: 14
