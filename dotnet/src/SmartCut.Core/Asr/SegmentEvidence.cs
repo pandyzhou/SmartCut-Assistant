@@ -391,5 +391,59 @@ public static class SegmentEvidence
         return result;
     }
 
+    /// <summary>
+    /// sort_segment_evidence_pairs: sorts already-paired sentences and evidence rows together
+    /// by (start, end, track, original order), so simultaneous speech on two tracks stays
+    /// paired. A count mismatch leaves both lists as they are and reports the problem.
+    /// </summary>
+    public static (List<(double Start, double End, string Text)> Segments, List<Dictionary<string, object?>> Rows,
+        List<Dictionary<string, object?>> Issues) SortPairs(IReadOnlyList<(double Start, double End, string Text)> segments,
+            IReadOnlyList<Dictionary<string, object?>> rows)
+    {
+        if (segments.Count != rows.Count)
+        {
+            return (segments.ToList(), rows.ToList(),
+            [
+                new Dictionary<string, object?>
+                {
+                    ["reason"] = "segment_evidence_count_mismatch",
+                    ["segment_count"] = (long)segments.Count,
+                    ["evidence_count"] = (long)rows.Count,
+                },
+            ]);
+        }
+        var pairs = new List<((double Start, double End, string Text) Segment, Dictionary<string, object?> Row, List<long> Key, int Order)>();
+        for (int i = 0; i < segments.Count; i++)
+        {
+            var item = new Dictionary<string, object?>(rows[i]);
+            object? tracks = PyObj.Truthy(item.GetValueOrDefault("source_audio_tracks"))
+                ? item["source_audio_tracks"]
+                : item.GetValueOrDefault("source_audio_track");
+            List<long> ids = AudioTrackIds(tracks);
+            pairs.Add((segments[i], item, ids.Count > 0 ? ids : [1_000_000_000L], i));
+        }
+        pairs.Sort((x, y) =>
+        {
+            int c = x.Segment.Start.CompareTo(y.Segment.Start);
+            if (c == 0)
+            {
+                c = x.Segment.End.CompareTo(y.Segment.End);
+            }
+            if (c == 0)
+            {
+                for (int k = 0; k < Math.Min(x.Key.Count, y.Key.Count) && c == 0; k++)
+                {
+                    c = x.Key[k].CompareTo(y.Key[k]);
+                }
+                if (c == 0)
+                {
+                    c = x.Key.Count.CompareTo(y.Key.Count);
+                }
+            }
+            return c != 0 ? c : x.Order.CompareTo(y.Order);
+        });
+        return (pairs.Select(p => p.Segment).ToList(), pairs.Select(p => p.Row).ToList(), []);
+    }
+
     private static double Number(object? value) => PyObj.Float(value) ?? double.NaN;
 }

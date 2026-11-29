@@ -47,6 +47,28 @@ public class EvidenceGoldenTests
                     bad.Check(got == want, () => $"looks_like_loop({PyJson.Dumps(text)}) 应为 {want}，C# 得到 {got}");
                     break;
                 }
+                case "sort":
+                {
+                    List<(double Start, double End, string Text)> segs = c.GetProperty("segs").EnumerateArray()
+                        .Select(s => (GoldenData.Number(s[0]), GoldenData.Number(s[1]), s[2].GetString()!))
+                        .ToList();
+                    List<Dictionary<string, object?>> rows = c.GetProperty("rows").EnumerateArray()
+                        .Select(row => (Dictionary<string, object?>)PyObj.FromJson(row)!)
+                        .ToList();
+                    string want = PyJson.Dumps(GoldenData.ToObject(c.GetProperty("result")));
+                    string got = GoldenData.Try(() =>
+                    {
+                        var (sortedSegs, sortedRows, issues) = SegmentEvidence.SortPairs(segs, rows);
+                        return PyJson.Dumps(new List<object?>
+                        {
+                            sortedSegs.Select(s => (object?)new List<object?> { s.Start, s.End, s.Text }).ToList(),
+                            sortedRows.Cast<object?>().ToList(),
+                            issues.Cast<object?>().ToList(),
+                        });
+                    });
+                    bad.Check(got == want, () => $"sort_segment_evidence_pairs：{GoldenData.FirstDifference(want, got)}");
+                    break;
+                }
                 case "align":
                 {
                     List<(double Start, double End, string Text)> segs = c.GetProperty("segs").EnumerateArray()

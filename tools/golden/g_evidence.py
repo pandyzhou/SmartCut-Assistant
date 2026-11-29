@@ -130,4 +130,26 @@ def cases():
     for _ in range(150):
         start = rng.randrange(0, max(1, len(pool) - 12))
         out.append(_align_case(rng, pool[start:start + rng.randint(0, 12)]))
+    for _ in range(120):
+        start = rng.randrange(0, max(1, len(pool) - 10))
+        rows = [dict(row) for row in pool[start:start + rng.randint(0, 10)]]
+        for row in rows:
+            roll = rng.random()
+            if roll < 0.2:
+                row["source_audio_tracks"] = rng.choice([[], [3], [0, 2], [1]])
+            elif roll < 0.3:
+                row["source_audio_track"] = rng.choice([0, 2, None])
+                row["source_audio_tracks"] = []
+            if rng.random() < 0.25 and rows:
+                twin = rng.choice(rows)
+                row["start"], row["end"] = twin["start"], twin["end"]
+        segs = [(row["start"], row["end"], row["text"]) for row in rows]
+        pairs = list(zip(segs, rows))
+        rng.shuffle(pairs)
+        segs, rows = [p[0] for p in pairs], [p[1] for p in pairs]
+        if rng.random() < 0.1 and segs:
+            segs = segs[:-1]
+        result = index.sort_segment_evidence_pairs(segs, rows)
+        out.append({"fn": "sort", "segs": [list(s) for s in segs], "rows": rows,
+                    "result": [[list(s) for s in result[0]], result[1], result[2]]})
     return out
