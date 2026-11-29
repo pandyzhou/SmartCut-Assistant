@@ -390,14 +390,6 @@ public static class SpanGuards
         return lo;
     }
 
-    /// <summary>Python's sum() of span lengths, left to right.</summary>
-    private static double Sum(IEnumerable<Interval> spans)
-    {
-        double total = 0;
-        foreach (var (start, end) in spans)
-        {
-            total += end - start;
-        }
-        return total;
-    }
+    /// <summary>Python's sum() of span lengths.</summary>
+    private static double Sum(IEnumerable<Interval> spans) => Py.Sum(spans.Select(s => s.End - s.Start));
 }

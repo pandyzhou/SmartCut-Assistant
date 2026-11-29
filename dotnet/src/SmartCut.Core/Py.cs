@@ -59,6 +59,40 @@ public static partial class Py
         return negative ? -rounded : rounded;
     }
 
+    /// <summary>
+    /// Python 3.12+ <c>sum()</c> of floats: Neumaier's compensated summation, starting from the
+    /// int 0 (so a first -0.0 counts as 0.0). An empty sequence gives 0.
+    /// </summary>
+    public static double Sum(IEnumerable<double> values)
+    {
+        using IEnumerator<double> items = values.GetEnumerator();
+        if (!items.MoveNext())
+        {
+            return 0.0;
+        }
+        double result = 0.0 + items.Current;
+        double compensation = 0.0;
+        while (items.MoveNext())
+        {
+            double x = items.Current;
+            double t = result + x;
+            if (Math.Abs(result) >= Math.Abs(x))
+            {
+                compensation += (result - t) + x;
+            }
+            else
+            {
+                compensation += (x - t) + result;
+            }
+            result = t;
+        }
+        if (compensation != 0 && double.IsFinite(compensation))
+        {
+            result += compensation;
+        }
+        return result;
+    }
+
     /// <summary>Python <c>round(x)</c>: the nearest integer, halves to even.</summary>
     public static long RoundToInteger(double x) => checked((long)Math.Round(x, MidpointRounding.ToEven));
 

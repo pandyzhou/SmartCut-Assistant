@@ -373,12 +373,7 @@ public static class BoundaryRefiner
         {
             coreStart = Py.Min(originalStart, selectedWords[0].Start);
             coreEnd = Py.Max(originalEnd, selectedWords[^1].End);
-            double total = 0;
-            foreach (RequiredWord word in selectedWords)
-            {
-                total += word.Confidence;
-            }
-            wordConfidence = total / selectedWords.Count;
+            wordConfidence = Py.Sum(selectedWords.Select(w => w.Confidence)) / selectedWords.Count;
         }
         else
         {
@@ -480,12 +475,7 @@ public static class BoundaryRefiner
         double boundaryConfidence;
         if (evidence.Count > 0)
         {
-            double total = 0;
-            foreach (double value in evidence)
-            {
-                total += value;
-            }
-            boundaryConfidence = (0.7 * combinedConfidence) + (0.3 * (total / evidence.Count));
+            boundaryConfidence = (0.7 * combinedConfidence) + (0.3 * (Py.Sum(evidence) / evidence.Count));
         }
         else
         {

@@ -94,6 +94,19 @@ def _float_case(value):
     return case
 
 
+def _sum_lists(rng):
+    lists = [[], [-0.0], [-0.0, 0.0], [0.1] * 10, [1e16, 1.0, -1e16], [1e100, 1.0, -1e100],
+             [0.1, 0.2, 0.3], [3.0, -1e-17, 1e-17], [2.0 ** 53, 1.0, 1.0]]
+    for _ in range(400):
+        scale = 10.0 ** rng.randint(-6, 12)
+        lists.append([round(rng.uniform(-scale, scale), rng.randint(0, 9))
+                      for _ in range(rng.randint(1, 30))])
+    for _ in range(100):
+        lists.append([rng.choice([1e15, -1e15, 0.001, 3.3, -7.25, 1e-9])
+                      for _ in range(rng.randint(2, 12))])
+    return lists
+
+
 def _parsed(convert, text):
     try:
         return convert(text)
@@ -104,6 +117,8 @@ def _parsed(convert, text):
 def cases():
     rng = random.Random(20261129)
     out = [_float_case(value) for value in _floats(rng)]
+    out += [{"kind": "sum", "values": values, "result": sum(values)}
+            for values in _sum_lists(rng)]
     out += [{"kind": "json_string", "s": s, "json": json.dumps(s)}
             for s in JSON_STRINGS]
     out += [{"kind": "splitlines", "s": s, "lines": s.splitlines()}

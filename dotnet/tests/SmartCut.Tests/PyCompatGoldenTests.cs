@@ -18,6 +18,15 @@ public class PyCompatGoldenTests
                 case "float":
                     CheckFloat(c, bad);
                     break;
+                case "sum":
+                {
+                    List<double> values = GoldenData.Numbers(c.GetProperty("values"));
+                    double want = GoldenData.Number(c.GetProperty("result"));
+                    double got = Py.Sum(values);
+                    bad.Check(GoldenData.Same(want, got),
+                        () => $"sum({c.GetProperty("values").GetRawText()}) 应为 {Py.Repr(want)}，C# 得到 {Py.Repr(got)}");
+                    break;
+                }
                 case "json_string":
                 {
                     string s = c.GetProperty("s").GetString()!;
