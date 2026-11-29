@@ -33,7 +33,8 @@ sys.path.insert(0, ROOT)
 import index  # noqa: E402
 
 BASE = "https://huggingface.co/datasets/google/fleurs/resolve/main/data/cmn_hans_cn/"
-FILES = {"test.tsv": 491487, "test.tar.gz": 525346466}
+# local name -> (path under the dataset folder, exact size)
+FILES = {"test.tsv": ("test.tsv", 491487), "test.tar.gz": ("audio/test.tar.gz", 525346466)}
 RATE = 16000
 PAUSES = (0.35, 0.5, 0.8, 1.2, 2.0, 3.0)
 NOISE_RMS = 10 ** (-70 / 20)
@@ -41,13 +42,13 @@ NOISE_RMS = 10 ** (-70 / 20)
 
 def download(cache_dir):
     os.makedirs(cache_dir, exist_ok=True)
-    for name, size in FILES.items():
+    for name, (remote, size) in FILES.items():
         path = os.path.join(cache_dir, name)
         if os.path.isfile(path) and os.path.getsize(path) == size:
             continue
         part = path + ".part"
         print("下载 %s（%.0f MB）…" % (name, size / 1048576), flush=True)
-        request = urllib.request.Request(BASE + name, headers={"User-Agent": "Mozilla/5.0"})
+        request = urllib.request.Request(BASE + remote, headers={"User-Agent": "Mozilla/5.0"})
         with urllib.request.urlopen(request, timeout=120) as response, open(part, "wb") as handle:
             while True:
                 block = response.read(1 << 20)
