@@ -6,8 +6,19 @@ namespace SmartCut.Core.Render;
 /// <summary>A piece of the rendered video, as autocut.render lays them out.</summary>
 public abstract record RenderPiece(string Kind);
 
-/// <summary>Source seconds Start..End played as they are.</summary>
-public sealed record TrimPiece(double Start, double End) : RenderPiece("trim");
+/// <summary>
+/// Source seconds Start..End played as they are. The rest are the renderer's extras on the
+/// piece tuple ("trim", a, b, tag, video fade, audio fade, EQ head dB, EQ tail dB): a chapter
+/// card fades the piece "out" or "in", and seam tone alignment may shelve its head or tail.
+/// </summary>
+public sealed record TrimPiece(
+    double Start,
+    double End,
+    string Tag = "",
+    double VideoFade = 0.30,
+    double AudioFade = 0.16,
+    double EqHead = 0.0,
+    double EqTail = 0.0) : RenderPiece("trim");
 
 /// <summary>A crossfade: the end of Left (outgoing) under the start of Right (incoming), picture and sound.</summary>
 public sealed record BridgePiece(Interval Left, Interval Right) : RenderPiece("bridge");
