@@ -118,7 +118,7 @@ public static class AudioDecoder
         int exitCode = Ffmpeg.RunInto(ffmpeg ?? Ffmpeg.Find(), args, pcm, out byte[] stderr, WindowTimeout, cancel);
         if (exitCode != 0 || pcm.ByteCount == 0)
         {
-            string message = PyObj.Slice(System.Text.Encoding.UTF8.GetString(stderr), -800);
+            string message = PyText.Slice(System.Text.Encoding.UTF8.GetString(stderr), -800);
             throw new MediaException("局部音轨读取失败：" + message);
         }
         return pcm.ToArray();
