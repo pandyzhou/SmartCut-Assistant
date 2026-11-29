@@ -186,8 +186,9 @@ def api_settings(cfg=None, base_dir=None):
     base_url = str(os.environ.get("SMARTCUT_AI_BASE_URL") or
                    app.get("llm_api_base_url") or
                    ai_api_settings.default_base_url(provider) or "").strip()
+    import secret_store
     api_key = str(os.environ.get("SMARTCUT_AI_API_KEY") or
-                  app.get("llm_api_key") or "").strip()
+                  secret_store.api_key(app) or "").strip()
     model = str(os.environ.get("SMARTCUT_AI_MODEL") or
                 app.get("llm_api_model") or "").strip()
     timeout_raw = (os.environ.get("SMARTCUT_AI_TIMEOUT") or

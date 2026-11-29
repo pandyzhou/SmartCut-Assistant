@@ -103,7 +103,7 @@ jobs:
         run: dotnet test SmartCut.slnx -c Release --no-build
 
   publish:
-    name: Publish smartcut.exe
+    name: Publish smartcut.exe and SmartCutApp.exe
     needs: test
     runs-on: windows-latest
     timeout-minutes: 20
@@ -116,6 +116,11 @@ jobs:
         working-directory: dotnet
         run: >-
           dotnet publish src/SmartCut.Cli/SmartCut.Cli.csproj -c Release -r win-x64
+          --self-contained -p:PublishSingleFile=true -o ../publish
+      - name: Publish the desktop app
+        working-directory: dotnet
+        run: >-
+          dotnet publish src/SmartCut.App/SmartCut.App.csproj -c Release -r win-x64
           --self-contained -p:PublishSingleFile=true -o ../publish
       - uses: actions/upload-artifact@v7
         with:

@@ -6,6 +6,7 @@ using SmartCut.Core;
 using SmartCut.Core.Asr;
 using SmartCut.Core.Editing;
 using SmartCut.Core.Premiere;
+using SmartCut.Core.Settings;
 using SmartCut.Media;
 
 namespace SmartCut.Pipeline;
@@ -30,8 +31,14 @@ public sealed record CutOptions
     /// <summary>gameplay / general; default conf\settings.json edit_mode, else gameplay.</summary>
     public string? Mode { get; init; }
 
-    /// <summary>Audio tracks, 0-based; null: every track for the analysis, render.tracks (else all) for the video.</summary>
+    /// <summary>
+    /// Audio tracks, 0-based; null: conf\settings.json autocut_tracks (numbered from 1), and when
+    /// that is empty every track for the analysis and render.tracks (else all) for the video.
+    /// </summary>
     public IReadOnlyList<int>? Tracks { get; init; }
+
+    /// <summary>Mix the chosen tracks into one (true) or keep them apart; null: settings.json mix_mode when set, else autocut.json.</summary>
+    public bool? MixTracks { get; init; }
 
     public string? Ffmpeg { get; init; }
 
@@ -78,11 +85,15 @@ public sealed class CutPipeline(
     CancellationToken cancel = default)
 {
     private readonly List<(string, double)> _stages = [];
+    private readonly AppSettings _settings = AppSettings.Load(options.Home);
     private readonly Stopwatch _clock = Stopwatch.StartNew();
 
     public string Source { get; } = Path.GetFullPath(options.Source);
 
     public string Stem => Path.GetFileNameWithoutExtension(Source);
+
+    /// <summary>The tracks asked for, 0-based: the option, else the settings page's choice; null for automatic.</summary>
+    public IReadOnlyList<int>? Tracks => options.Tracks ?? _settings.Tracks?.Select(t => t - 1).ToList();
 
     /// <summary>autopilot._out_dir: 导出 beside the source (成片 if only that exists), else one level up.</summary>
     public string OutputDir => options.OutputDir is { Length: > 0 } dir ? Path.GetFullPath(dir) : DefaultOutputDir(Source);
@@ -169,6 +180,11 @@ public sealed class CutPipeline(
             Log("   " + message);
         }
         Dictionary<string, object?> conf = EditConfig.ForEditor(options.Home, mode, Log);
+        bool? mix = options.MixTracks ?? (_settings.InFile("mix_mode") ? _settings.MixTracks : null);
+        if (mix is { } mixTracks && conf.GetValueOrDefault("render") is Dictionary<string, object?> renderConf)
+        {
+            renderConf["mix_tracks"] = mixTracks;
+        }
         Log($"③ 剪辑师：{EditConfig.ModeLabel(mode)} / 保留 {Py.FormatFixed(keepRatio * 100.0, 0)}% 规则初剪（保留全部台词，删掉无对白长段）");
         List<Interval> semantic = CutSteps.RuleEditorSpans(data, keepRatio, AddLog);
         if (semantic.Count == 0)
@@ -195,7 +211,7 @@ public sealed class CutPipeline(
         Done("初剪", stage);
         cancel.ThrowIfCancellationRequested();
 
-        List<int> selected = data.SelectedTracks(options.Tracks, () => AllTracks(ffmpeg));
+        List<int> selected = data.SelectedTracks(Tracks, () => AllTracks(ffmpeg));
         using AudioEvidence? audio = selected.Count > 0 ? new AudioEvidence(Source, selected, ffmpeg, cancel: cancel) : null;
 
         stage = Stopwatch.StartNew();
@@ -249,7 +265,7 @@ public sealed class CutPipeline(
         Log("⑦ 渲染器：输出成片、字幕时间线和音频混合…");
         var render = (Dictionary<string, object?>)edit.Conf["render"]!;
         MediaInfo media = MediaProbe.Probe(Source, ffmpeg);
-        RenderResult result = Renderer.Render(Source, edit.Spans, video, render, ffmpeg, options.Tracks, edit.Index.TrackKinds, media, Log, progress, cancel);
+        RenderResult result = Renderer.Render(Source, edit.Spans, video, render, ffmpeg, Tracks, edit.Index.TrackKinds, media, Log, progress, cancel);
         if (!File.Exists(result.Output) || new FileInfo(result.Output).Length <= 0)
         {
             throw new InvalidOperationException("出片流程返回成功，但没有生成有效文件：" + result.Output);

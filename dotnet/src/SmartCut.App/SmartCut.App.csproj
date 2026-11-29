@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <!-- Not "SmartCut": it would clash with smartcut.exe (the command line) on Windows' case-insensitive file system. -->
+    <AssemblyName>SmartCutApp</AssemblyName>
+    <RootNamespace>SmartCut.App</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Windows drag and drop goes through OLE (COM). -->
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+    <!-- Single-file publish also carries Skia's, sherpa-onnx's and ONNX Runtime's native DLLs. -->
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.2.0" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.0" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SmartCut.Core\SmartCut.Core.csproj" />
+    <ProjectReference Include="..\SmartCut.Media\SmartCut.Media.csproj" />
+    <ProjectReference Include="..\SmartCut.Analyze\SmartCut.Analyze.csproj" />
+    <ProjectReference Include="..\SmartCut.Asr\SmartCut.Asr.csproj" />
+    <ProjectReference Include="..\SmartCut.Pipeline\SmartCut.Pipeline.csproj" />
+  </ItemGroup>
+
+</Project>

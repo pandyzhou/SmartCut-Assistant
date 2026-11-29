@@ -33,6 +33,18 @@ public static class AsrModels
 
     /// <summary>models\asr under SmartCut's home.</summary>
     public static string Folder(string home) => Path.Combine(home, "models", "asr");
+
+    /// <summary>Downloads the pinned SenseVoice files when missing, then loads the recogniser.</summary>
+    public static SenseVoiceRecognizer Prepare(string home, Action<string> log, CancellationToken cancel = default)
+    {
+        string models = Folder(home);
+        log("检查语音识别模型…");
+        if (!PinnedDownloader.EnsureAsync(models, SenseVoice, log, cancel: cancel).GetAwaiter().GetResult())
+        {
+            throw new IOException("语音识别模型下载失败，请检查网络后重试。");
+        }
+        return new SenseVoiceRecognizer(models);
+    }
 }
 
 /// <summary>

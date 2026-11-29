@@ -304,16 +304,7 @@ static async Task<int> RunAnalyze(string[] options)
 }
 
 /// <summary>SenseVoice, after making sure its pinned model files are there (downloaded on first use).</summary>
-static SenseVoiceRecognizer Recognizer(string home, Action<string> log)
-{
-    string models = AsrModels.Folder(home);
-    log("检查语音识别模型…");
-    if (!PinnedDownloader.EnsureAsync(models, AsrModels.SenseVoice, log).GetAwaiter().GetResult())
-    {
-        throw new IOException("语音识别模型下载失败，请检查网络后重试。");
-    }
-    return new SenseVoiceRecognizer(models);
-}
+static SenseVoiceRecognizer Recognizer(string home, Action<string> log) => AsrModels.Prepare(home, log);
 
 static int RunCut(string[] options)
 {

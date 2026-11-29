@@ -13,6 +13,7 @@
 | `src/SmartCut.Analyze` | 素材分析器：写出和 `index.py` 兼容的索引 |
 | `src/SmartCut.Pipeline` | 剪辑流水线：规则初剪、边界精修、切点定稿、出片、字幕、PR 智能剪辑 |
 | `src/SmartCut.Cli` | `smartcut.exe` 命令行入口 |
+| `src/SmartCut.App` | `SmartCutApp.exe` 桌面界面（Avalonia，界面全部用代码搭，不用 XAML） |
 | `tools/AsrSpike` | 语音识别引擎对比工具（不进主解决方案，只在 `asr-spike` 工作流里编译） |
 | `tests/SmartCut.Tests` | xUnit 测试；golden 测试拿 Python 的实际输出逐项对照 |
 
@@ -39,6 +40,17 @@
 - 默认仍用 Python 桥。设环境变量 `SMARTCUT_BRIDGE=dotnet`，并把 `smartcut.exe` 放到 `bin\smartcut\`（或用 `SMARTCUT_BRIDGE_EXE` 指定路径），SmartCut 启动时就改用 C# 桥；找不到时自动退回 Python 桥。
 
 CI 里有一个对拍测试：同时启动 `sync_server.py` 和 C# 桥，发同一组请求，要求状态码、响应头、JSON 和写出的文件完全一致。
+
+## 桌面界面（阶段 5）
+
+`SmartCutApp.exe` 和 `smartcut.exe` 一起在 dotnet 工作流的 artifact `smartcut-win-x64` 里。放进 SmartCut 程序目录（或它的 `bin\`、`bin\smartcut\`）运行，程序目录按 `SMARTCUT_HOME`，再往上找第一个带 `conf` 的文件夹。
+
+- 主界面：拖入或选择素材，选剪辑模式、保留比例（15–100%）、音轨（“检测音轨”列出每条的电平，静音轨默认不勾；“自动”= 去掉静音轨）、混成一条还是分轨保留、导出目录（支持 `{素材名}`、`{源目录}`），可另存 FCP7 XML。点“开始剪辑”跑阶段 4 的规则流水线，进度和日志实时显示；缺 FFmpeg 或识别模型会先下载。
+- 选择都写回 `conf\settings.json`，字段和 Python 版相同（`keep_ratio`/`cut_level`、`edit_mode`、`autocut_tracks`、`mix_mode`、`out_autocut`）。音轨只存这一处、从 1 数；`smartcut cut` 没给 `--tracks` 时也用它，`mix_mode` 写过时覆盖 `autocut.json` 的 `render.mix_tracks`。
+- 索引放 `工作目录\索引\<素材名>`，和 Python 版、PR 智能剪辑共用。
+- 设置页：大模型提供方、接口地址、API Key、模型名、超时（和 Python 版共用，校验规则相同）；语音识别模型状态和下载；工作目录。
+- API Key 用 Windows DPAPI（当前用户）加密后存在 `llm_api_key_dpapi`，明文 `llm_api_key` 清空。Python 的 `llm_config` 通过新加的 `secret_store.py` 读这份加密值；Python 设置页写的明文 Key 仍然优先。
+- 和 Python 版的差别：读设置时不认识的键原样保留（Python 只留字符串值），文件整体替换写入；`%变量%` 展开用 Windows 规则。
 
 ## 剪辑和出片（阶段 4）
 
