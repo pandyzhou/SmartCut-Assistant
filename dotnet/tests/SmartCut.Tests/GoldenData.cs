@@ -94,6 +94,46 @@ internal static class GoldenData
 
     public static string Show(IEnumerable<Interval> spans) =>
         "[" + string.Join(", ", spans.Select(s => $"[{Py.Repr(s.Start)}, {Py.Repr(s.End)}]")) + "]";
+
+    public static bool SameSpans(IReadOnlyList<Interval> a, IReadOnlyList<Interval> b) =>
+        a.Count == b.Count && a.Zip(b).All(p => Same(p.First.Start, p.Second.Start) && Same(p.First.End, p.Second.End));
+
+    public static List<double> Numbers(JsonElement array) => array.EnumerateArray().Select(Number).ToList();
+
+    /// <summary>[{"start": s, "end": e}, ...] word dicts as spans; a missing key is 0.0, as word.get("start", 0.0).</summary>
+    public static List<Interval> Words(JsonElement array) => array.EnumerateArray()
+        .Select(w => new Interval(Num(w, "start"), Num(w, "end")))
+        .ToList();
+
+    /// <summary>
+    /// A JSON value as the objects Python's json module decodes it into (dict, list, str,
+    /// int, float, bool, None), so PyJson.Dumps can write Python's canonical text for it.
+    /// </summary>
+    public static object? ToObject(JsonElement e) => e.ValueKind switch
+    {
+        JsonValueKind.Object => e.EnumerateObject().ToDictionary(p => p.Name, p => ToObject(p.Value)),
+        JsonValueKind.Array => e.EnumerateArray().Select(ToObject).ToList(),
+        JsonValueKind.String => e.GetString(),
+        JsonValueKind.Number => e.GetRawText().IndexOfAny(['.', 'e', 'E']) >= 0
+            ? (object)Number(e)
+            : (object)long.Parse(e.GetRawText(), CultureInfo.InvariantCulture),
+        JsonValueKind.True => true,
+        JsonValueKind.False => false,
+        _ => null,
+    };
+
+    /// <summary>Where two texts first differ, with some context, for mismatch messages.</summary>
+    public static string FirstDifference(string want, string got)
+    {
+        int i = 0;
+        while (i < want.Length && i < got.Length && want[i] == got[i])
+        {
+            i++;
+        }
+        int from = Math.Max(0, i - 60);
+        string Cut(string s) => s.Substring(from, Math.Min(s.Length - from, 160));
+        return $"第 {i} 个字符起不同：\n  Python：{Cut(want)}\n  C#    ：{Cut(got)}";
+    }
 }
 
 /// <summary>Collects every difference from Python so one run shows them all.</summary>
