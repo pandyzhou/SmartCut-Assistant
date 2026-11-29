@@ -24,14 +24,7 @@ public class SenseVoiceTests
             return;
         }
         var log = new List<string>();
-        Assert.True(await PinnedDownloader.EnsureAsync(models, AsrModels.SenseVoice, log.Add), string.Join("\n", log));
-        string wav = Path.Combine(models, "test", "zh.wav");
-        if (!File.Exists(wav) || new FileInfo(wav).Length != 178988)
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(wav)!);
-            using var http = new HttpClient();
-            await File.WriteAllBytesAsync(wav, await http.GetByteArrayAsync(SampleUrl));
-        }
+        string wav = await EnsureModelsAndSampleAsync(models, log);
         float[] samples = ReadPcm16(wav);
 
         using var recognizer = new SenseVoiceRecognizer(models, threads: 2);
@@ -47,7 +40,21 @@ public class SenseVoiceTests
         Assert.StartsWith("sherpa-onnx/", recognizer.EngineName, StringComparison.Ordinal);
     }
 
-    private static float[] ReadPcm16(string path)
+    /// <summary>The pinned model files and sherpa-onnx's Mandarin sample ("开放时间早上9点至下午5点。") in the models folder.</summary>
+    internal static async Task<string> EnsureModelsAndSampleAsync(string models, List<string> log)
+    {
+        Assert.True(await PinnedDownloader.EnsureAsync(models, AsrModels.SenseVoice, log.Add), string.Join("\n", log));
+        string wav = Path.Combine(models, "test", "zh.wav");
+        if (!File.Exists(wav) || new FileInfo(wav).Length != 178988)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(wav)!);
+            using var http = new HttpClient();
+            await File.WriteAllBytesAsync(wav, await http.GetByteArrayAsync(SampleUrl));
+        }
+        return wav;
+    }
+
+    internal static float[] ReadPcm16(string path)
     {
         byte[] data = File.ReadAllBytes(path);
         int pos = 12;

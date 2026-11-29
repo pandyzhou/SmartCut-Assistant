@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Text.Json;
 using SmartCut.Analyze;
+using SmartCut.Asr;
+using SmartCut.Media;
 using SmartCut.Core.Analysis;
 using SmartCut.Core.Asr;
 
@@ -100,5 +102,44 @@ public class AnalyzerTests
         Assert.Equal(v.GetProperty("segments").GetInt32(), v.GetProperty("evidence").GetInt32());
         Assert.Equal("s000001", v.GetProperty("ids")[0].GetString());
         Assert.StartsWith("子枫", v.GetProperty("texts")[0].GetString(), StringComparison.Ordinal); // conf/asr_terms.txt: 子凤 → 子枫
+    }
+
+    /// <summary>The real recogniser through the whole analysis: sherpa-onnx's Mandarin sample two seconds into a video.</summary>
+    [Fact]
+    public async Task AnalysesRealSpeechWithSenseVoice()
+    {
+        string? ffmpeg = Environment.GetEnvironmentVariable("SMARTCUT_FFMPEG");
+        string? repo = Environment.GetEnvironmentVariable("SMARTCUT_REPO");
+        string? models = Environment.GetEnvironmentVariable("SMARTCUT_ASR_MODELS");
+        if (string.IsNullOrEmpty(ffmpeg) || string.IsNullOrEmpty(repo) || string.IsNullOrEmpty(models))
+        {
+            Assert.False(Environment.GetEnvironmentVariable("CI") == "true", "CI 里必须设置 SMARTCUT_FFMPEG、SMARTCUT_REPO 和 SMARTCUT_ASR_MODELS");
+            return;
+        }
+        var log = new List<string>();
+        string wav = await SenseVoiceTests.EnsureModelsAndSampleAsync(models, log);
+        using var folder = new TempFolder();
+        string video = Path.Combine(folder.Path, "口播.mp4");
+        FfmpegRun made = Ffmpeg.Run(ffmpeg,
+        [
+            "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "color=c=gray:s=160x120:r=10:d=12", "-i", wav,
+            "-filter_complex", "[1:a]adelay=delays=2000:all=1,apad[a]", "-map", "0:v", "-map", "[a]", "-t", "12",
+            "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", video,
+        ]);
+        Assert.True(made.ExitCode == 0, System.Text.Encoding.UTF8.GetString(made.Stderr));
+
+        using var recognizer = new SenseVoiceRecognizer(models, threads: 2);
+        Dictionary<string, object?> result = Analyzer.Run(
+            new AnalyzeOptions(video, Path.Combine(folder.Path, "索引"), repo, Ffmpeg: ffmpeg), recognizer, log.Add);
+
+        var segments = ((List<object?>)result["segments"]!).Cast<List<object?>>().ToList();
+        var evidence = ((List<object?>)result["segment_evidence"]!).Cast<Dictionary<string, object?>>().ToList();
+        string text = string.Concat(segments.Select(s => (string)s[2]!));
+        Assert.True(text.Contains("开放时间", StringComparison.Ordinal), $"识别结果：{text}\n{string.Join("\n", log)}");
+        Assert.Equal(segments.Count, evidence.Count);
+        Assert.NotEmpty((List<object?>)evidence[0]["words"]!);
+        Assert.InRange((double)segments[0][0]!, 1.4, 3.0);
+        Assert.Equal("smartcut-dotnet/sherpa-onnx/sense-voice-int8-2024-07-17", ((Dictionary<string, object?>)result["asr_profile"]!)["engine"]);
     }
 }

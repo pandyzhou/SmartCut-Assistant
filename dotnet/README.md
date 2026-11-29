@@ -8,8 +8,11 @@
 |---|---|
 | `src/SmartCut.Core` | 纯算法和数据格式。数字、文本和哈希与 Python 版逐字节一致 |
 | `src/SmartCut.Bridge` | Premiere 桥（替代 `sync_server.py`） |
-| `src/SmartCut.Media` | FFmpeg：定位、按固定版本下载校验、列音轨、测电平、解码 16 kHz PCM |
+| `src/SmartCut.Media` | FFmpeg：定位、按固定版本下载校验、列音轨、测电平、解码 16 kHz PCM、画面变化、素材身份 |
+| `src/SmartCut.Asr` | 语音识别引擎：SenseVoice（sherpa-onnx），模型按固定 SHA-256 下载 |
+| `src/SmartCut.Analyze` | 素材分析器：写出和 `index.py` 兼容的索引 |
 | `src/SmartCut.Cli` | `smartcut.exe` 命令行入口 |
+| `tools/AsrSpike` | 语音识别引擎对比工具（不进主解决方案，只在 `asr-spike` 工作流里编译） |
 | `tests/SmartCut.Tests` | xUnit 测试；golden 测试拿 Python 的实际输出逐项对照 |
 
 ## 编译和测试只在 GitHub Actions 里做
@@ -35,6 +38,32 @@
 - 默认仍用 Python 桥。设环境变量 `SMARTCUT_BRIDGE=dotnet`，并把 `smartcut.exe` 放到 `bin\smartcut\`（或用 `SMARTCUT_BRIDGE_EXE` 指定路径），SmartCut 启动时就改用 C# 桥；找不到时自动退回 Python 桥。
 
 CI 里有一个对拍测试：同时启动 `sync_server.py` 和 C# 桥，发同一组请求，要求状态码、响应头、JSON 和写出的文件完全一致。
+
+## 素材分析（阶段 3）
+
+`smartcut analyze 文件 --out 索引目录` 替代 `index.py`，写出 `smartcut.material-index` v2，Python 的剪辑流程照常读取：
+
+- 探测、自动挑说话轨（`probe_tracks` + `pick_audio_stream`）、音量包络和说话段、每秒电平、画面变化；
+- 语音识别（默认 SenseVoice，见 `docs/asr-spike.md`），长句按词间停顿拆分，其余说话轨也转写并合并；
+- 术语纠错（`conf/asr_terms.txt`、`conf/terms.txt`，和 Python 同样的顺序和规则）、识别证据排序对齐、句子完整度、逐句特征；
+- 识别配置签名（`asr_profile`）和素材身份（`source_identity`）与 Python 逐字节一致，所以 Python 判断索引新鲜度时照常接受。
+
+暂时不做、写成空值（Python 下游本来就能处理）：重听修复、本地模型的语义分析和打分、卡片缩略图、`neutral`、字幕波形微调。
+
+接入方式：设环境变量 `SMARTCUT_ANALYZE=dotnet`，并把 `smartcut.exe` 放到 `bin\smartcut\`（或用 `SMARTCUT_ANALYZE_EXE` 指定），autopilot 的“素材分析员”就改用 C# 分析器；失败或找不到时自动改用 Python。
+
+CI 里有一个集成测试：在测试视频上跑完整分析，再调用真正的 Python 代码检查，`index_freshness` 必须判定“可复用”，`autocut.load_index` 和 `get_segment_evidence` 必须能读。
+
+| Python | C# |
+|---|---|
+| `asr_hints` / `index.asr_profile`：术语表、热词、识别参数、签名 | `Core.Asr.AsrProfile` |
+| `media_identity`：三段采样指纹、路径规范化 | `Media.MediaIdentity` |
+| `index._split_long_segment` 和识别证据、`looks_like_loop`、`align_segment_evidence`、`sort_segment_evidence_pairs` | `Core.Asr.SegmentEvidence` |
+| `fix_names`、`termbase` / `terms` 的明确别名、`proofread` 的规范写法 | `Core.Asr.TermRules` |
+| `audio_energy`、`speech_runs`、`_fold_db`、`peak_score`、`normalize_for_asr`、`probe_tracks`、`pick_audio_stream` | `Core.Analysis.AudioAnalysis` |
+| `completeness.py`、`seg_feature_rows` | `Core.Analysis.SegmentFeatures` |
+| `video_frame_cache.analyze_motion` | `Media.MotionSampler`（时间点一致，数值接近） |
+| `index.index_video` 的剪辑路径 | `Analyze.Analyzer` |
 
 ## 媒体处理（阶段 3）
 
