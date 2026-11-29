@@ -25,6 +25,7 @@ import numpy as np
 import autocut
 import index
 import installer
+import media_identity
 
 NAME = "media"
 
@@ -322,12 +323,38 @@ def _media_files(ffmpeg, folder):
     return files
 
 
+def _identity_cases(folder, files):
+    """media_identity on the made files, a file smaller than one sample, and path normalisation."""
+    out = []
+    tiny = os.path.join(folder, "tiny.bin")
+    with open(tiny, "wb") as handle:
+        handle.write(bytes(range(256)) * 4)
+    for name, path in list(files.items()) + [("tiny.bin", tiny)]:
+        identity = media_identity.source_identity(path)
+        out.append({"fn": "identity", "file": name, "path": path,
+                    "normalized": media_identity.normalized_path(path),
+                    "fingerprint": media_identity.sampled_sha256(path),
+                    "fingerprint_small": media_identity.sampled_sha256(path, 1000),
+                    "identity": identity,
+                    "purpose_key": media_identity.identity_key(identity, "pcm-cache")})
+    temp = tempfile.gettempdir()
+    existing = os.path.join(temp, "smartcut-golden-路径.txt")
+    with open(existing, "w", encoding="utf-8") as handle:
+        handle.write("x")
+    for path in (existing, existing.replace("\\", "/"), os.path.join(temp, "missing-dir", "缺少.mp4"),
+                 os.path.join(temp, "missing-dir", "..", "smartcut-golden-路径.txt")):
+        out.append({"fn": "normalized_path", "path": path, "create": existing,
+                    "result": media_identity.normalized_path(path)})
+    return out
+
+
 def _real_cases(ffmpeg, folder):
     out = []
     saved = index.find_ffmpeg
     index.find_ffmpeg = lambda: ffmpeg
     try:
         files = _media_files(ffmpeg, folder)
+        out += _identity_cases(folder, files)
         for name, path in files.items():
             info = index.probe_streams(path)
             out.append({"fn": "real_probe", "file": name, "result": info})

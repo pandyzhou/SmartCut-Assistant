@@ -23,7 +23,18 @@ public static class PyJson
         return sb.ToString();
     }
 
-    private static void Write(StringBuilder sb, object? value)
+    /// <summary>
+    /// <c>json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))</c>: the
+    /// canonical text media_identity and index.asr_profile hash.
+    /// </summary>
+    public static string DumpsCanonical(object? value)
+    {
+        var sb = new StringBuilder();
+        Write(sb, value, ascii: false);
+        return sb.ToString();
+    }
+
+    private static void Write(StringBuilder sb, object? value, bool ascii = true)
     {
         switch (value)
         {
@@ -34,7 +45,14 @@ public static class PyJson
                 sb.Append(b ? "true" : "false");
                 break;
             case string s:
-                WriteString(sb, s);
+                if (ascii)
+                {
+                    WriteString(sb, s);
+                }
+                else
+                {
+                    WriteUnicodeString(sb, s);
+                }
                 break;
             case double d:
                 sb.Append(Float(d));
@@ -55,9 +73,9 @@ public static class PyJson
                         sb.Append(',');
                     }
                     firstKey = false;
-                    WriteString(sb, key);
+                    Write(sb, key, ascii);
                     sb.Append(':');
-                    Write(sb, map[key]);
+                    Write(sb, map[key], ascii);
                 }
                 sb.Append('}');
                 break;
@@ -71,7 +89,7 @@ public static class PyJson
                         sb.Append(',');
                     }
                     firstItem = false;
-                    Write(sb, item);
+                    Write(sb, item, ascii);
                 }
                 sb.Append(']');
                 break;

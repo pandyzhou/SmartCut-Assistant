@@ -118,6 +118,22 @@ public class MediaGoldenTests
                     ComparePcm(bad, c, () => AudioDecoder.Decode(MediaFile(c), Tracks(c), limit, c.GetProperty("normalize").GetBoolean(), ffmpeg));
                     break;
                 }
+                case "identity":
+                    CheckIdentity(bad, c);
+                    break;
+                case "normalized_path":
+                {
+                    string create = GoldenData.Str(c, "create");
+                    if (!File.Exists(create))
+                    {
+                        File.WriteAllText(create, "x");
+                    }
+                    string path = GoldenData.Str(c, "path");
+                    string want = GoldenData.Str(c, "result");
+                    string got = GoldenData.Try(() => MediaIdentity.NormalizedPath(path));
+                    bad.Check(got == want, () => $"normalized_path({path}) 应为 {want}，C# 得到 {got}");
+                    break;
+                }
                 default:
                     bad.Check(false, () => $"未知用例类型 {fn}");
                     break;
@@ -170,6 +186,29 @@ public class MediaGoldenTests
             bad.Check(GoldenData.Same(level.Db, wantDb) || edge < 1e-3,
                 () => $"{file} 第 {index} 条音轨显示的电平：Python {Py.Repr(wantDb)}，C# {Py.Repr(level.Db)}");
         }
+    }
+
+    private static void CheckIdentity(Mismatches bad, JsonElement c)
+    {
+        string file = GoldenData.Str(c, "file");
+        string path = MediaFile(c);
+        var python = (Dictionary<string, object?>)GoldenData.ToObject(c.GetProperty("identity"))!;
+        string fingerprint = GoldenData.Try(() => MediaIdentity.SampledSha256(path));
+        bad.Check(fingerprint == GoldenData.Str(c, "fingerprint"), () => $"{file} 的 sampled_sha256：Python {GoldenData.Str(c, "fingerprint")}，C# {fingerprint}");
+        string small = GoldenData.Try(() => MediaIdentity.SampledSha256(path, 1000));
+        bad.Check(small == GoldenData.Str(c, "fingerprint_small"), () => $"{file} 的 sampled_sha256(1000)：Python {GoldenData.Str(c, "fingerprint_small")}，C# {small}");
+        bad.Check(MediaIdentity.IdentityKey(python) == (string)python["identity_key"]!, () => $"{file} 的 identity_key 和 Python 不同");
+        bad.Check(MediaIdentity.IdentityKey(python, "pcm-cache") == GoldenData.Str(c, "purpose_key"), () => $"{file} 带用途的 identity_key 和 Python 不同");
+        string recorded = GoldenData.Str(c, "path");
+        string normalized = GoldenData.Try(() => MediaIdentity.NormalizedPath(recorded));
+        bad.Check(normalized == GoldenData.Str(c, "normalized"), () => $"normalized_path({recorded})：Python {GoldenData.Str(c, "normalized")}，C# {normalized}");
+        Dictionary<string, object?> mine = MediaIdentity.SourceIdentity(path);
+        bad.Check(Equals(mine["source_fingerprint"], python["source_fingerprint"]) && Equals(mine["source_size"], python["source_size"])
+                  && Equals(mine["fingerprint_bytes"], python["fingerprint_bytes"]) && Equals(mine["schema"], python["schema"]),
+            () => $"{file} 的 source_identity：Python {PyJson.Dumps(python)}，C# {PyJson.Dumps(mine)}");
+        bad.Check(MediaIdentity.Matches(mine, MediaIdentity.SourceIdentity(path)), () => $"{file}：同一文件的两次 source_identity 不匹配");
+        var changed = new Dictionary<string, object?>(mine) { ["source_size"] = (long)mine["source_size"]! + 1 };
+        bad.Check(!MediaIdentity.Matches(changed, mine), () => $"{file}：大小不同也判成匹配");
     }
 
     private static void ComparePcm(Mismatches bad, JsonElement c, Func<float[]> decode)

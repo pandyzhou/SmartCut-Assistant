@@ -124,6 +124,83 @@ public static class PyText
         return sb.ToString();
     }
 
+    /// <summary>Python <c>str.split()</c> with no arguments: whitespace runs separate, none kept at the ends.</summary>
+    public static List<string> SplitWhitespace(string s)
+    {
+        var parts = new List<string>();
+        int i = 0;
+        while (i < s.Length)
+        {
+            while (i < s.Length && Py.IsSpace(s[i]))
+            {
+                i++;
+            }
+            int start = i;
+            while (i < s.Length && !Py.IsSpace(s[i]))
+            {
+                i++;
+            }
+            if (i > start)
+            {
+                parts.Add(s[start..i]);
+            }
+        }
+        return parts;
+    }
+
+    /// <summary>
+    /// Python <c>str.casefold()</c> for the text SmartCut's glossaries hold: lower case, plus
+    /// the full foldings Python applies to sharp s, final sigma, micro, long s and the Latin
+    /// ligatures. (Python folds a few more scripts specially; glossaries do not use them.)
+    /// </summary>
+    public static string CaseFold(string s)
+    {
+        var sb = new StringBuilder(s.Length);
+        foreach (char c in s)
+        {
+            switch ((int)c)
+            {
+                case 0x00DF or 0x1E9E:
+                    sb.Append("ss");
+                    break;
+                case 0x03C2:
+                    sb.Append((char)0x03C3);
+                    break;
+                case 0x00B5:
+                    sb.Append((char)0x03BC);
+                    break;
+                case 0x017F:
+                    sb.Append('s');
+                    break;
+                case 0x0130:
+                    sb.Append('i').Append((char)0x0307);
+                    break;
+                case 0xFB00:
+                    sb.Append("ff");
+                    break;
+                case 0xFB01:
+                    sb.Append("fi");
+                    break;
+                case 0xFB02:
+                    sb.Append("fl");
+                    break;
+                case 0xFB03:
+                    sb.Append("ffi");
+                    break;
+                case 0xFB04:
+                    sb.Append("ffl");
+                    break;
+                case 0xFB05 or 0xFB06:
+                    sb.Append("st");
+                    break;
+                default:
+                    sb.Append(char.ToLowerInvariant(c));
+                    break;
+            }
+        }
+        return sb.ToString();
+    }
+
     /// <summary>len(s).</summary>
     public static int Length(string s)
     {
