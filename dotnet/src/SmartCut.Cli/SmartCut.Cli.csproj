@@ -14,6 +14,7 @@
     <ProjectReference Include="..\SmartCut.Media\SmartCut.Media.csproj" />
     <ProjectReference Include="..\SmartCut.Analyze\SmartCut.Analyze.csproj" />
     <ProjectReference Include="..\SmartCut.Asr\SmartCut.Asr.csproj" />
+    <ProjectReference Include="..\SmartCut.Pipeline\SmartCut.Pipeline.csproj" />
   </ItemGroup>
 
 </Project>

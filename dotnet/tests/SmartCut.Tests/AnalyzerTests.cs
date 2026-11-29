@@ -15,27 +15,6 @@ namespace SmartCut.Tests;
 /// </summary>
 public class AnalyzerTests
 {
-    /// <summary>Hears one sentence per talking stretch, one "word" per character, evenly timed.</summary>
-    private sealed class StandIn : ISpeechRecognizer
-    {
-        public string EngineName => "test-stand-in";
-
-        public IReadOnlyList<AsrSegment> Transcribe(float[] samples, Dictionary<string, object?> asrProfile, Action<string> log, CancellationToken cancel)
-        {
-            (float[] rms, double hop) = AudioAnalysis.Energy(samples);
-            var segments = new List<AsrSegment>();
-            int n = 0;
-            foreach ((double start, double end) in AudioAnalysis.SpeechRuns(rms, hop))
-            {
-                string text = n++ % 3 == 0 ? "子凤说的硅盐定" : "我们先做好机器";
-                double each = (end - start) / text.Length;
-                var words = text.Select((c, i) => new AsrWord(start + (i * each), start + ((i + 1) * each), c.ToString(), 0.9)).ToList();
-                segments.Add(new AsrSegment(start, end, text, words, -0.2, 0.01));
-            }
-            return segments;
-        }
-    }
-
     [Fact]
     public void WritesAnIndexPythonAcceptsAsFresh()
     {
@@ -54,7 +33,7 @@ public class AnalyzerTests
         string outDir = Path.Combine(folder.Path, "索引");
         var log = new List<string>();
 
-        Dictionary<string, object?> result = Analyzer.Run(new AnalyzeOptions(source, outDir, repo, Ffmpeg: ffmpeg), new StandIn(), log.Add);
+        Dictionary<string, object?> result = Analyzer.Run(new AnalyzeOptions(source, outDir, repo, Ffmpeg: ffmpeg), new StandInRecognizer(), log.Add);
 
         string indexJson = Path.Combine(outDir, "index.json");
         Assert.True(File.Exists(indexJson), string.Join("\n", log));

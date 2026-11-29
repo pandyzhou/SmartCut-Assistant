@@ -8,6 +8,7 @@ using SmartCut.Bridge;
 using SmartCut.Core;
 using SmartCut.Core.Net;
 using SmartCut.Media;
+using SmartCut.Pipeline;
 
 Console.OutputEncoding = Encoding.UTF8;
 
@@ -26,6 +27,14 @@ const string Usage = """
       ffmpeg     检查 FFmpeg，缺了就下载固定版本并校验：smartcut ffmpeg [--home 目录]
       analyze    分析素材、写出索引（替代 index.py）：smartcut analyze 文件 --out 索引目录
                  [--home 目录] [--step 2] [--backend-signature 签名]
+      cut        规则剪辑并出片（不用大模型）：smartcut cut 文件
+                 分析（索引还新鲜就复用）→ 保留全部台词、删掉无对白长段 → 停顿裁剪和收边 → 成片 + 字幕
+                 [--home 目录] [--out 输出目录] [--index 索引目录] [--keep 75] [--mode gameplay|general]
+                 [--tracks 1,2]（音轨从 1 数） [--reindex] [--no-render] [--xml]（另存 FCP7 XML 时间轴）
+                 [--backend-signature 签名]
+
+    桥的完整智能剪辑默认交给 Python；设环境变量 SMARTCUT_SMART_EDIT=dotnet（或 bridge 加 --dotnet-edit）
+    就改用 C# 规则流水线。
     """;
 
 string version = typeof(Program).Assembly
@@ -50,6 +59,8 @@ switch (args[0])
         return await RunFfmpeg(args[1..]);
     case "analyze":
         return await RunAnalyze(args[1..]);
+    case "cut":
+        return RunCut(args[1..]);
     default:
         Console.Error.WriteLine($"未知命令：{args[0]}");
         Console.Error.WriteLine(Usage);
@@ -63,6 +74,7 @@ static int RunBridge(string[] options)
     string? python = null;
     bool runScript = false;
     int? parentPid = null;
+    bool dotnetEdit = string.Equals(Environment.GetEnvironmentVariable("SMARTCUT_SMART_EDIT"), "dotnet", StringComparison.OrdinalIgnoreCase);
     for (int i = 0; i < options.Length; i++)
     {
         string option = options[i];
@@ -86,6 +98,9 @@ static int RunBridge(string[] options)
                 case "--parent-pid":
                     parentPid = int.Parse(Next(), CultureInfo.InvariantCulture);
                     break;
+                case "--dotnet-edit":
+                    dotnetEdit = true;
+                    break;
                 default:
                     Console.Error.WriteLine($"未知选项：{option}");
                     return 2;
@@ -101,7 +116,14 @@ static int RunBridge(string[] options)
     BridgeHost host;
     try
     {
-        host = BridgeHost.Start(new BridgeOptions(home, port, python, runScript));
+        IPythonWorker? worker = null;
+        if (dotnetEdit)
+        {
+            string bridgeHome = Path.GetFullPath(home);
+            var pythonWorker = new PythonWorker(bridgeHome, python ?? BridgeHost.DefaultPython(bridgeHome), runScript);
+            worker = new SmartEditOverride(pythonWorker, emit => PremiereSmartEdit.Run(bridgeHome, () => Recognizer(bridgeHome, Console.WriteLine), emit));
+        }
+        host = BridgeHost.Start(new BridgeOptions(home, port, python, runScript, Worker: worker));
     }
     catch (SocketException ex)
     {
@@ -111,6 +133,10 @@ static int RunBridge(string[] options)
     using (host)
     {
         Console.WriteLine($"PR 桥已启动：http://127.0.0.1:{host.Port}/health");
+        if (dotnetEdit)
+        {
+            Console.WriteLine("完整智能剪辑：C# 规则流水线");
+        }
         using var stop = new CancellationTokenSource();
         Console.CancelKeyPress += (_, e) =>
         {
@@ -269,6 +295,146 @@ static async Task<int> RunAnalyze(string[] options)
         return 0;
     }
     catch (Exception ex) when (ex is InvalidDataException or IOException or MediaException or UnauthorizedAccessException)
+    {
+        Console.Error.WriteLine(ex.Message);
+        return 1;
+    }
+}
+
+/// <summary>SenseVoice, after making sure its pinned model files are there (downloaded on first use).</summary>
+static SenseVoiceRecognizer Recognizer(string home, Action<string> log)
+{
+    string models = AsrModels.Folder(home);
+    log("检查语音识别模型…");
+    if (!PinnedDownloader.EnsureAsync(models, AsrModels.SenseVoice, log).GetAwaiter().GetResult())
+    {
+        throw new IOException("语音识别模型下载失败，请检查网络后重试。");
+    }
+    return new SenseVoiceRecognizer(models);
+}
+
+static int RunCut(string[] options)
+{
+    string home = Path.GetFullPath(HomeFrom(options, out List<string> rest));
+    string? source = null;
+    string? outDir = null;
+    string? indexDir = null;
+    double? keep = null;
+    string? mode = null;
+    List<int>? tracks = null;
+    bool reindex = false;
+    bool render = true;
+    bool xml = false;
+    string signature = "local";
+    for (int i = 0; i < rest.Count; i++)
+    {
+        string option = rest[i];
+        string Next() => i + 1 < rest.Count ? rest[++i] : throw new ArgumentException($"{option} 缺少取值");
+        try
+        {
+            switch (option)
+            {
+                case "--out":
+                    outDir = Next();
+                    break;
+                case "--index":
+                    indexDir = Next();
+                    break;
+                case "--keep":
+                    keep = double.Parse(Next(), CultureInfo.InvariantCulture);
+                    break;
+                case "--mode":
+                    mode = Next();
+                    break;
+                case "--tracks":
+                    tracks = Next().Replace("，", ",").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                        .Select(t => int.Parse(t, CultureInfo.InvariantCulture) - 1).ToList();
+                    if (tracks.Any(t => t < 0))
+                    {
+                        throw new ArgumentException("音轨从 1 开始数");
+                    }
+                    break;
+                case "--reindex":
+                    reindex = true;
+                    break;
+                case "--no-render":
+                    render = false;
+                    break;
+                case "--xml":
+                    xml = true;
+                    break;
+                case "--backend-signature":
+                    signature = Next();
+                    break;
+                default:
+                    if (source is null && !option.StartsWith("--", StringComparison.Ordinal))
+                    {
+                        source = option;
+                        break;
+                    }
+                    Console.Error.WriteLine($"未知选项：{option}");
+                    return 2;
+            }
+        }
+        catch (Exception ex) when (ex is ArgumentException or FormatException or OverflowException)
+        {
+            Console.Error.WriteLine(ex.Message);
+            return 2;
+        }
+    }
+    if (source is null)
+    {
+        Console.Error.WriteLine("用法：smartcut cut 文件 [--home 目录] [--out 输出目录] [--index 索引目录] [--keep 75] [--mode gameplay|general] [--tracks 1,2] [--reindex] [--no-render] [--xml]");
+        return 2;
+    }
+    if (!File.Exists(source))
+    {
+        Console.Error.WriteLine($"文件不存在：{source}");
+        return 2;
+    }
+    int lastShown = -1;
+    var pipeline = new CutPipeline(new CutOptions
+    {
+        Source = source,
+        Home = home,
+        OutputDir = outDir,
+        IndexDir = indexDir,
+        KeepRatio = keep,
+        Mode = mode,
+        Tracks = tracks,
+        ForceReindex = reindex,
+        BackendSignature = signature,
+    }, () => Recognizer(home, Console.WriteLine), Console.WriteLine, fraction =>
+    {
+        int percent = (int)(fraction * 100);
+        if (percent / 10 != lastShown / 10)
+        {
+            lastShown = percent;
+            Console.WriteLine($"  渲染 {percent}%");
+        }
+    });
+    try
+    {
+        EditOutcome edit = pipeline.Edit();
+        Console.WriteLine($"剪辑计划：{edit.PlanPath}");
+        if (xml)
+        {
+            pipeline.ExportXml(edit);
+        }
+        if (render)
+        {
+            RenderOutcome done = pipeline.Render(edit);
+            Console.WriteLine($"成片：{done.Video}");
+            if (done.Subtitles is not null)
+            {
+                Console.WriteLine($"字幕：{done.Subtitles}");
+            }
+            Console.WriteLine($"报告：{done.Report}");
+        }
+        return 0;
+    }
+    catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException or IOException or MediaException
+                                   or UnauthorizedAccessException or ArgumentException)
     {
         Console.Error.WriteLine(ex.Message);
         return 1;

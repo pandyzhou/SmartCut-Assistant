@@ -1,0 +1,388 @@
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
+using SmartCut.Analyze;
+using SmartCut.Core;
+using SmartCut.Core.Asr;
+using SmartCut.Core.Editing;
+using SmartCut.Core.Premiere;
+using SmartCut.Media;
+
+namespace SmartCut.Pipeline;
+
+/// <summary>What one run of the C# workflow should do.</summary>
+public sealed record CutOptions
+{
+    public required string Source { get; init; }
+
+    /// <summary>The SmartCut folder (conf\, 工作目录\).</summary>
+    public required string Home { get; init; }
+
+    /// <summary>The index folder; default &lt;output&gt;\&lt;stem&gt;_索引, as autopilot's command line.</summary>
+    public string? IndexDir { get; init; }
+
+    /// <summary>Where the video goes; default the 导出 (or 成片) folder beside the source.</summary>
+    public string? OutputDir { get; init; }
+
+    /// <summary>Content kept, 0.15–1.00; default conf\settings.json (keep_ratio or cut_level), else 75%.</summary>
+    public double? KeepRatio { get; init; }
+
+    /// <summary>gameplay / general; default conf\settings.json edit_mode, else gameplay.</summary>
+    public string? Mode { get; init; }
+
+    /// <summary>Audio tracks, 0-based; null: every track for the analysis, render.tracks (else all) for the video.</summary>
+    public IReadOnlyList<int>? Tracks { get; init; }
+
+    public string? Ffmpeg { get; init; }
+
+    /// <summary>Written into a new index as ai_backend_signature (index.py's backend_signature()).</summary>
+    public string BackendSignature { get; init; } = "local";
+
+    public bool ForceReindex { get; init; }
+
+    public string? TaskId { get; init; }
+}
+
+/// <summary>The frozen edit: the timeline, the plan it was written into, and what led to it.</summary>
+public sealed record EditOutcome(
+    string Source,
+    string IndexDir,
+    IndexData Index,
+    Dictionary<string, object?> Conf,
+    double KeepRatio,
+    string Level,
+    string Mode,
+    IReadOnlyList<int> SelectedTracks,
+    IReadOnlyList<Interval> SemanticSpans,
+    IReadOnlyList<Interval> RefinedSpans,
+    IReadOnlyList<Interval> Spans,
+    Dictionary<string, object?> Plan,
+    string PlanPath,
+    Dictionary<string, object?> CutFinal,
+    IReadOnlyList<string> Logs,
+    IReadOnlyList<(string Stage, double Seconds)> Stages);
+
+/// <summary>A rendered edit: the video, its subtitles and the task report.</summary>
+public sealed record RenderOutcome(string Video, double Minutes, string? Subtitles, int SubtitleCount, string Report, IReadOnlyDictionary<string, string> Stems);
+
+/// <summary>
+/// The C# workflow without a language model: analyse (or reuse a fresh index), the rule
+/// editor, boundary refinement, cut-point finalisation, then render and subtitles. Every
+/// stage writes the same content-addressed plan artifacts as autopilot (index\plans\).
+/// </summary>
+public sealed class CutPipeline(
+    CutOptions options,
+    Func<ISpeechRecognizer>? recognizer = null,
+    Action<string>? log = null,
+    Action<double>? progress = null,
+    CancellationToken cancel = default)
+{
+    private readonly List<(string, double)> _stages = [];
+    private readonly Stopwatch _clock = Stopwatch.StartNew();
+
+    public string Source { get; } = Path.GetFullPath(options.Source);
+
+    public string Stem => Path.GetFileNameWithoutExtension(Source);
+
+    /// <summary>autopilot._out_dir: 导出 beside the source (成片 if only that exists), else one level up.</summary>
+    public string OutputDir => options.OutputDir is { Length: > 0 } dir ? Path.GetFullPath(dir) : DefaultOutputDir(Source);
+
+    public string IndexDir => options.IndexDir is { Length: > 0 } dir ? Path.GetFullPath(dir) : Path.Combine(OutputDir, Stem + "_索引");
+
+    public static string DefaultOutputDir(string source)
+    {
+        string? parent = Path.GetDirectoryName(source);
+        foreach (string? folder in new[] { parent, parent is null ? null : Path.GetDirectoryName(parent) })
+        {
+            if (folder is not null && Directory.Exists(folder))
+            {
+                string export = Path.Combine(folder, "导出");
+                if (!Directory.Exists(export) && Directory.Exists(Path.Combine(folder, "成片")))
+                {
+                    export = Path.Combine(folder, "成片");
+                }
+                return export;
+            }
+        }
+        return Path.Combine(parent ?? "", "导出");
+    }
+
+    /// <summary>pr_workflow._settings: keep ratio (keep_ratio or the legacy cut_level), its level and the edit mode.</summary>
+    public static (double KeepRatio, string Level, string Mode) Settings(string home)
+    {
+        string path = Path.Combine(home, "conf", "settings.json");
+        JsonElement settings = default;
+        try
+        {
+            if (File.Exists(path))
+            {
+                using JsonDocument doc = JsonDocument.Parse(File.ReadAllBytes(path));
+                settings = doc.RootElement.Clone();
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+        }
+        double ratio = CutStrength.RatioFromSettings(settings, null);
+        string mode = settings.ValueKind == JsonValueKind.Object && settings.TryGetProperty("edit_mode", out JsonElement m) && PyJson.Truthy(m)
+            ? PyJson.ToStr(m)
+            : EditConfig.DefaultMode;
+        return (ratio, CutStrength.LevelForRatio(ratio), mode);
+    }
+
+    private void Log(string message) => log?.Invoke(message);
+
+    private void Done(string name, Stopwatch started)
+    {
+        double seconds = Py.Round(started.Elapsed.TotalSeconds, 1);
+        _stages.Add((name, seconds));
+        Log($"耗时 {name}：{Py.FormatFixed(seconds, 1)} 秒");
+    }
+
+    /// <summary>Analysis and the deterministic edit, up to the frozen timeline (autopilot's stages ① to ⑥ minus the model roles).</summary>
+    public EditOutcome Edit()
+    {
+        if (!File.Exists(Source))
+        {
+            throw new FileNotFoundException("素材不存在", Source);
+        }
+        string ffmpeg = options.Ffmpeg ?? Ffmpeg.Find(options.Home);
+        var (settingsRatio, _, settingsMode) = Settings(options.Home);
+        double keepRatio = CutStrength.NormalizeRatio(options.KeepRatio ?? settingsRatio, null);
+        string level = CutStrength.LevelForRatio(keepRatio);
+        string mode = EditConfig.NormalizeMode(options.Mode ?? settingsMode);
+        string indexDir = IndexDir;
+        Directory.CreateDirectory(OutputDir);
+
+        Stopwatch stage = Stopwatch.StartNew();
+        Analyze(indexDir, ffmpeg);
+        IndexData data = IndexData.Load(indexDir);
+        Log($"   素材 {Py.FormatFixed(data.Duration / 60.0, 1)} 分钟 / {data.Segments().Count} 句台词");
+        Done("分析", stage);
+        cancel.ThrowIfCancellationRequested();
+
+        stage = Stopwatch.StartNew();
+        var logs = new List<string>();
+        void AddLog(string message)
+        {
+            logs.Add(message);
+            Log("   " + message);
+        }
+        Dictionary<string, object?> conf = EditConfig.ForEditor(options.Home, mode, Log);
+        Log($"③ 剪辑师：{EditConfig.ModeLabel(mode)} / 保留 {Py.FormatFixed(keepRatio * 100.0, 0)}% 规则初剪（保留全部台词，删掉无对白长段）");
+        List<Interval> semantic = CutSteps.RuleEditorSpans(data, keepRatio, AddLog);
+        if (semantic.Count == 0)
+        {
+            throw new InvalidOperationException("规则剪辑没有留下任何片段（素材时长为 0？）");
+        }
+        Log("   计划：计算素材 SHA-256（首次较慢，后续复用）…");
+        Dictionary<string, object?> source = EditPlan.SourceFingerprint(Source, Path.Combine(indexDir, "plans"));
+        object? schema = data["schema"];
+        Dictionary<string, object?> plan = EditPlan.Build(
+            source, mode, level, conf, semanticSpans: semantic, versions: CutSteps.Versions(),
+            evidence: new Dictionary<string, object?>
+            {
+                ["index_schema"] = PyObj.Truthy(schema) ? schema : new Dictionary<string, object?>(),
+                ["editor"] = new Dictionary<string, object?>
+                {
+                    ["candidate_count"] = (long)semantic.Count,
+                    ["rule"] = "keep_speech_drop_no_dialogue",
+                    ["no_dialogue_gap_seconds"] = CutStrength.NoDialogueGapSeconds(keepRatio),
+                },
+            });
+        string taskId = options.TaskId ?? $"DOTNET-{Guid.NewGuid():N}"[..23];
+        EditPlan.WriteArtifact(indexDir, "editor", plan, taskId);
+        Done("初剪", stage);
+        cancel.ThrowIfCancellationRequested();
+
+        List<int> selected = data.SelectedTracks(options.Tracks, () => AllTracks(ffmpeg));
+        using AudioEvidence? audio = selected.Count > 0 ? new AudioEvidence(Source, selected, ffmpeg, cancel: cancel) : null;
+
+        stage = Stopwatch.StartNew();
+        Log("④ 边界精修器：逐词时间 + 真实多音轨 + 画面变化保守定切口…");
+        var (refined, _, summary) = CutSteps.RefineBoundaries(data, semantic, (string)plan["task_seed"]!, audio, selected, Log);
+        plan = EditPlan.Extend(plan, new Dictionary<string, object?>
+        {
+            ["refined_spans"] = refined,
+            ["evidence"] = WithEvidence(plan, "boundary", summary),
+        });
+        EditPlan.WriteArtifact(indexDir, "boundary", plan, taskId);
+        Log($"   边界：{refined.Count} 段，词证据 {summary["words"]}，主音轨活动 {summary["primary_activity"]}，其他音轨活动 {summary["secondary_activity"]}");
+        Done("边界精修", stage);
+        cancel.ThrowIfCancellationRequested();
+
+        stage = Stopwatch.StartNew();
+        Log("⑥ 切点定稿：长停顿、无对白遮罩、词/句/波形/帧收边…");
+        var (final, cutFinal) = CutSteps.FinalizeCutPoints(data, refined, keepRatio, audio, selected, logs, Log);
+        if (final.Count == 0)
+        {
+            throw new InvalidOperationException("切点定稿后没有可交付的片段");
+        }
+        long seams = Math.Max(0, final.Count - 1);
+        plan = EditPlan.Extend(plan, new Dictionary<string, object?>
+        {
+            ["final_render_spans"] = final,
+            ["evidence"] = WithEvidence(plan, "transition", new Dictionary<string, object?>
+            {
+                ["counts"] = seams > 0 ? new Dictionary<string, object?> { ["cut"] = seams } : new Dictionary<string, object?>(),
+                ["seam_count"] = seams,
+                ["director_directed"] = 0L,
+            }),
+        });
+        string planPath = EditPlan.WriteArtifact(indexDir, "transition", plan, taskId);
+        Log($"   定稿：{final.Count} 段，成片 {Py.FormatFixed(CutSteps.Total(final) / 60.0, 1)} 分钟（原片 {Py.FormatFixed(data.Duration / 60.0, 1)} 分钟），全部硬切");
+        Done("切点定稿", stage);
+        return new EditOutcome(Source, indexDir, data, conf, keepRatio, level, mode, selected, semantic, refined, final, plan, planPath, cutFinal, logs, _stages.ToList());
+    }
+
+    /// <summary>Renders the frozen timeline (stage ⑦) and writes its subtitles and task report (stage ⑧).</summary>
+    public RenderOutcome Render(EditOutcome edit)
+    {
+        string ffmpeg = options.Ffmpeg ?? Ffmpeg.Find(options.Home);
+        var planned = EditPlan.SpanRows(edit.Plan["final_render_spans"]);
+        if (planned.Count != edit.Spans.Count)
+        {
+            throw new InvalidOperationException($"Q2 冻结：段数不一致（已审计划 {planned.Count} 段 / 渲染 {edit.Spans.Count} 段）");
+        }
+        Stopwatch stage = Stopwatch.StartNew();
+        string video = Path.Combine(OutputDir, Stem + "_自动剪辑.mp4");
+        Log("⑦ 渲染器：输出成片、字幕时间线和音频混合…");
+        var render = (Dictionary<string, object?>)edit.Conf["render"]!;
+        MediaInfo media = MediaProbe.Probe(Source, ffmpeg);
+        RenderResult result = Renderer.Render(Source, edit.Spans, video, render, ffmpeg, options.Tracks, edit.Index.TrackKinds, media, Log, progress, cancel);
+        if (!File.Exists(result.Output) || new FileInfo(result.Output).Length <= 0)
+        {
+            throw new InvalidOperationException("出片流程返回成功，但没有生成有效文件：" + result.Output);
+        }
+        Done("渲染", stage);
+
+        stage = Stopwatch.StartNew();
+        string? subtitles = null;
+        int count = 0;
+        try
+        {
+            var written = SubtitleFiles.WriteRenderSrt(edit.Index, result.Output, result.SequenceTimeline, options.Home);
+            if (written is { } file)
+            {
+                subtitles = file.Path;
+                count = file.Count;
+                Log($"字幕：已生成 1 个旁挂文件（{file.Count} 条）");
+            }
+            else if (edit.Index.HasSegments)
+            {
+                Log("字幕：成片时间轴里没有可导出的台词");
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Log("字幕没导出（不影响成片）：" + CutSteps.Cut(ex.Message, 120));
+        }
+        string report = Path.Combine(OutputDir, Stem + "_自动任务.md");
+        WriteReport(report, edit, result, subtitles);
+        Done("字幕与收尾", stage);
+        Log($"⑧ 完成：{result.Output}（{Py.FormatFixed(result.Minutes, 1)} 分钟）");
+        return new RenderOutcome(result.Output, result.Minutes, subtitles, count, report, result.Stems);
+    }
+
+    /// <summary>The kept timeline as an FCP7 XML sequence beside the video (&lt;stem&gt;_SmartCut.xml).</summary>
+    public string ExportXml(EditOutcome edit)
+    {
+        string ffmpeg = options.Ffmpeg ?? Ffmpeg.Find(options.Home);
+        MediaInfo media = MediaProbe.Probe(Source, ffmpeg);
+        string path = Path.Combine(OutputDir, Stem + "_SmartCut.xml");
+        var format = new FcpXml.Format(
+            media.Fps > 0 ? media.Fps : 60,
+            media.Width > 0 ? (int)media.Width : 1920,
+            media.Height > 0 ? (int)media.Height : 1080);
+        FcpXml.Write(path, Source, edit.Spans, media.Duration > 0 ? media.Duration : edit.Index.Duration,
+            Math.Max(1, media.AudioStreams.Count), "SmartCut 剪辑", format);
+        Log("PR 时间轴（FCP7 XML）：" + path);
+        return path;
+    }
+
+    private void Analyze(string indexDir, string ffmpeg)
+    {
+        string indexJson = Path.Combine(indexDir, "index.json");
+        bool rebuild = options.ForceReindex || !File.Exists(indexJson);
+        if (!rebuild)
+        {
+            Freshness fresh = IndexFreshness.Check(indexJson, Source, options.Home);
+            rebuild = !fresh.Reusable;
+            if (rebuild)
+            {
+                Log($"① 素材分析员：旧索引已失效（{fresh.Reason}），自动重建…");
+            }
+            else
+            {
+                Log($"① 素材分析员：已有中立索引且素材身份匹配{(fresh.Legacy ? "（旧版身份规则）" : "")}，跳过分析：{indexDir}");
+                return;
+            }
+        }
+        if (recognizer is null)
+        {
+            throw new InvalidOperationException("需要重新分析素材，但没有可用的语音识别引擎");
+        }
+        Log("① 素材分析员：语音识别、音量和画面分析…");
+        ISpeechRecognizer engine = recognizer();
+        try
+        {
+            Analyzer.Run(new AnalyzeOptions(Source, indexDir, options.Home, BackendSignature: options.BackendSignature, Ffmpeg: ffmpeg), engine, Log, cancel);
+        }
+        finally
+        {
+            (engine as IDisposable)?.Dispose();
+        }
+    }
+
+    private IReadOnlyList<int> AllTracks(string ffmpeg)
+    {
+        try
+        {
+            int count = MediaProbe.Probe(Source, ffmpeg).AudioStreams.Count;
+            return count > 0 ? Enumerable.Range(0, count).ToList() : [0];
+        }
+        catch (Exception ex) when (ex is MediaException or IOException)
+        {
+            return [0];
+        }
+    }
+
+    private static Dictionary<string, object?> WithEvidence(Dictionary<string, object?> plan, string key, object? value)
+    {
+        var evidence = plan.GetValueOrDefault("evidence") is Dictionary<string, object?> current
+            ? new Dictionary<string, object?>(current)
+            : new Dictionary<string, object?>();
+        evidence[key] = value;
+        return evidence;
+    }
+
+    private void WriteReport(string path, EditOutcome edit, RenderResult result, string? subtitles)
+    {
+        double duration = edit.Index.Duration;
+        var spans = edit.Spans;
+        var lengths = spans.Select(s => s.End - s.Start).Order().ToList();
+        double median = lengths.Count == 0 ? 0.0
+            : lengths.Count % 2 == 1 ? lengths[lengths.Count / 2]
+            : (lengths[(lengths.Count / 2) - 1] + lengths[lengths.Count / 2]) / 2.0;
+        var render = (Dictionary<string, object?>)edit.Conf["render"]!;
+        var sb = new StringBuilder();
+        sb.Append($"# 自动任务报告：{Stem}\n\n");
+        sb.Append("- 引擎：SmartCut C# 规则流水线（不使用大模型）\n");
+        sb.Append($"- 原片：{Py.FormatFixed(duration / 60.0, 1)} 分钟\n");
+        sb.Append($"- 成片：{Py.FormatFixed(result.Minutes, 1)} 分钟（保留 {Py.FormatFixed(result.Minutes * 60.0 / Math.Max(1.0, duration) * 100.0, 0)}%）\n");
+        sb.Append($"- 剪辑模式：{EditConfig.ModeLabel(edit.Mode)}（{edit.Mode}），保留比例 {Py.FormatFixed(edit.KeepRatio * 100.0, 0)}%\n");
+        sb.Append($"- 段数：{spans.Count} / 单段中位 {Py.FormatFixed(median, 1)} 秒\n");
+        sb.Append($"- 转场：全部硬切\n- 编码：{PyObj.Str(render.GetValueOrDefault("encoder") ?? "auto")}\n");
+        sb.Append($"- 字幕：{(subtitles is null ? "0 个" : $"1 个（{Path.GetFileName(subtitles)}）")}\n");
+        sb.Append($"- 剪辑计划：{edit.PlanPath}\n");
+        sb.Append($"- 总耗时：{Py.FormatFixed(_clock.Elapsed.TotalSeconds, 0)} 秒\n\n## 阶段耗时\n");
+        foreach (var (name, seconds) in _stages)
+        {
+            sb.Append($"- {name}：{Py.FormatFixed(seconds, 1)} 秒\n");
+        }
+        sb.Append("\n## 决策日志\n```\n");
+        sb.Append(string.Join("\n", edit.Logs.TakeLast(60)));
+        sb.Append("\n```\n");
+        File.WriteAllText(path, sb.ToString().Replace("\n", "\r\n"), new UTF8Encoding(false));
+    }
+}
