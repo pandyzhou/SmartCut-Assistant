@@ -150,6 +150,29 @@ def _run_signature(src, index_dir, mode, level, tracks, use_bgm,
     return hashlib.sha256(encoded).hexdigest()
 
 
+def _dotnet_analyzer_exe():
+    """smartcut.exe when SMARTCUT_ANALYZE=dotnet asks for the C# analyzer, else None.
+
+    The C# port (dotnet/) writes the same smartcut.material-index v2, signed with the
+    same ASR profile signature, so the rest of the pipeline reads it unchanged.  Without
+    the switch, or without the exe, the Python analyzer runs as always.
+    """
+    if (os.environ.get("SMARTCUT_ANALYZE") or "").strip().lower() != "dotnet":
+        return None
+    for candidate in (os.environ.get("SMARTCUT_ANALYZE_EXE"),
+                      os.path.join(BASE, "bin", "smartcut", "smartcut.exe"),
+                      os.path.join(BASE, "bin", "smartcut.exe")):
+        if candidate and os.path.isfile(candidate):
+            return candidate
+    return None
+
+
+def _dotnet_analyzer_command(exe, src, idx):
+    from llm_gateway import backend_signature
+    return [exe, "analyze", src, "--out", idx, "--step", "2", "--home", BASE,
+            "--backend-signature", backend_signature()]
+
+
 class _WorkflowRun:
     ARTIFACTS = {
         "analyze": "INDEX-V2", "writer": "SCRIPT-V2", "editor": "CUT-V3",
@@ -2136,13 +2159,35 @@ class _WorkflowRun:
                          % freshness.get("reason", "素材身份不匹配"))
         if rebuild:
             self.log("① 素材分析员：抽帧、语音识别、中立切片和标签…")
+            proc = None
+            dotnet_exe = _dotnet_analyzer_exe()
+            if dotnet_exe:
+                self.log("   使用 C# 分析器：%s" % dotnet_exe)
+                try:
+                    import winproc
+                    proc = winproc.run_hidden(
+                        _dotnet_analyzer_command(dotnet_exe, self.src, self.idx),
+                        capture_output=True, text=True, encoding="utf-8",
+                        errors="replace", cwd=BASE)
+                except OSError as exc:
+                    self.log("   C# 分析器启动失败，改用 Python：%s" % exc)
+                    proc = None
+                if proc is not None and (proc.returncode != 0
+                                         or not os.path.isfile(index_json)):
+                    self.log("   C# 分析器失败，改用 Python：%s"
+                             % (proc.stderr or "")[-200:])
+                    proc = None
+                ctx.cancel_check()
             try:
-                import winproc
-                proc = winproc.run_hidden(
-                    winproc.script_cmd(os.path.join(BASE, "index.py"),
-                                       [self.src, "--out", self.idx, "--step", "2"]),
-                    capture_output=True, text=True, encoding="utf-8",
-                    errors="replace", cwd=BASE)
+                if proc is not None:
+                    pass  # the C# analyzer already wrote the index
+                else:
+                    import winproc
+                    proc = winproc.run_hidden(
+                        winproc.script_cmd(os.path.join(BASE, "index.py"),
+                                           [self.src, "--out", self.idx, "--step", "2"]),
+                        capture_output=True, text=True, encoding="utf-8",
+                        errors="replace", cwd=BASE)
             except Exception:
                 script = os.path.join(BASE, "index.py")
                 command = ([sys.executable, "--run-script", script, self.src,
