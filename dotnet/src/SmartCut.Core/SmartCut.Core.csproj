@@ -8,4 +8,9 @@
     <InternalsVisibleTo Include="SmartCut.Tests" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- OpenCC dictionaries (Apache-2.0, see OpenCC/NOTICE.txt and OpenCC/LICENSE.txt). -->
+    <EmbeddedResource Include="OpenCC\ST*.txt;OpenCC\TS*.txt" LogicalName="SmartCut.Core.OpenCC.%(Filename)%(Extension)" />
+  </ItemGroup>
+
 </Project>
