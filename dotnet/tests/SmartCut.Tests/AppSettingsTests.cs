@@ -71,7 +71,9 @@ public class AppSettingsTests
         AppSettings settings = AppSettings.Load(folder.Path);
         settings["out_autocut"] = "D:\\成片\\{素材名}";
         Assert.True(settings.Save());
-        string text = File.ReadAllText(settings.FilePath, Encoding.UTF8);
+        string raw = File.ReadAllText(settings.FilePath, Encoding.UTF8);
+        Assert.Equal(OperatingSystem.IsWindows(), raw.Contains("\r\n"));   // Python's text mode on Windows
+        string text = raw.Replace("\r\n", "\n");
         Assert.StartsWith("{\n  \"out_single\": \"\",\n", text);
         Assert.Contains("\"out_autocut\": \"D:\\\\成片\\\\{素材名}\"", text);
         Assert.Contains("\"keep_ratio\": 0.75,", text);

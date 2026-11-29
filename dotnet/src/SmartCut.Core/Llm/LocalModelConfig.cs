@@ -95,8 +95,7 @@ public static class LocalModelConfig
     /// <summary>_normalize: active_tier from the explicit choice, else the file's, else the old paragraph task; every task follows it.</summary>
     public static Dictionary<string, object?> Normalize(Dictionary<string, object?> cfg, object? explicitActive = null, bool hasExplicit = false)
     {
-        using JsonDocument doc = JsonDocument.Parse(PyJson.Dumps(cfg));
-        var copy = (Dictionary<string, object?>)PyObj.FromJson(doc.RootElement)!;
+        var copy = (Dictionary<string, object?>)DeepCopy(cfg)!;
         if (copy.GetValueOrDefault("tasks") is not Dictionary<string, object?> tasks)
         {
             tasks = new Dictionary<string, object?>();
@@ -148,14 +147,22 @@ public static class LocalModelConfig
         return Load(home);
     }
 
-    /// <summary>save: normalised, json.dump(..., ensure_ascii=False, indent=1).</summary>
+    /// <summary>json.loads(json.dumps(value)): a deep copy that keeps the key order.</summary>
+    private static object? DeepCopy(object? value) => value switch
+    {
+        Dictionary<string, object?> map => map.ToDictionary(p => p.Key, p => DeepCopy(p.Value)),
+        List<object?> list => list.Select(DeepCopy).ToList(),
+        _ => value,
+    };
+
+    /// <summary>save: normalised, json.dump(..., ensure_ascii=False, indent=1) through a text-mode file (CRLF on Windows).</summary>
     public static void Save(string home, Dictionary<string, object?> cfg)
     {
         Dictionary<string, object?> normalized = Normalize(cfg, cfg.GetValueOrDefault("active_tier"), cfg.ContainsKey("active_tier"));
         string path = PathFor(home);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         string temp = path + ".tmp";
-        File.WriteAllText(temp, PyJson.DumpsIndented(normalized, 1), new UTF8Encoding(false));
+        File.WriteAllText(temp, TextFile.PythonNewlines(PyJson.DumpsIndented(normalized, 1)), new UTF8Encoding(false));
         File.Move(temp, path, overwrite: true);
     }
 }

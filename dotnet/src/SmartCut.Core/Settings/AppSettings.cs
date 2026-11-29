@@ -95,7 +95,7 @@ public sealed class AppSettings
         return new AppSettings(path, values, inFile);
     }
 
-    /// <summary>Writes the file (json.dump(..., ensure_ascii=False, indent=2)); false when it cannot be written.</summary>
+    /// <summary>Writes the file (json.dump(..., ensure_ascii=False, indent=2) into a text-mode file); false when it cannot be written.</summary>
     public bool Save() => TrySave(out _);
 
     public bool TrySave(out string? error)
@@ -108,7 +108,7 @@ public sealed class AppSettings
             {
                 Directory.CreateDirectory(folder);
             }
-            File.WriteAllText(temp, PyJson.DumpsIndented(_values, 2), new UTF8Encoding(false));
+            File.WriteAllText(temp, TextFile.PythonNewlines(PyJson.DumpsIndented(_values, 2)), new UTF8Encoding(false));
             File.Move(temp, FilePath, overwrite: true);
             error = null;
             return true;
