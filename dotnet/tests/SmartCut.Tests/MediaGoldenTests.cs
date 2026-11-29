@@ -121,6 +121,20 @@ public class MediaGoldenTests
                 case "identity":
                     CheckIdentity(bad, c);
                     break;
+                case "real_motion":
+                {
+                    string file = GoldenData.Str(c, "file");
+                    double step = GoldenData.Number(c.GetProperty("step"));
+                    List<double> wantTimes = GoldenData.Numbers(c.GetProperty("times"));
+                    List<double> wantDiffs = GoldenData.Numbers(c.GetProperty("diffs"));
+                    (List<double> times, List<double> diffs) = MotionSampler.Sample(MediaFile(c), step, 96, ffmpeg);
+                    bad.Check(times.Count == wantTimes.Count && times.Zip(wantTimes).All(p => GoldenData.Same(p.First, p.Second)),
+                        () => $"{file} 的画面采样时间（step {step}）：Python {wantTimes.Count} 个，C# {times.Count} 个");
+                    // Different resampling and no JPEG round trip: close, not identical.
+                    bad.Check(diffs.Count == wantDiffs.Count && diffs.Zip(wantDiffs).All(p => Math.Abs(p.First - p.Second) <= Math.Max(0.02, 0.2 * Math.Abs(p.Second))),
+                        () => $"{file} 的画面变化（step {step}）：\n  Python {PyJson.Dumps(wantDiffs.Take(12).ToList())}\n  C#     {PyJson.Dumps(diffs.Take(12).ToList())}");
+                    break;
+                }
                 case "normalized_path":
                 {
                     string create = GoldenData.Str(c, "create");

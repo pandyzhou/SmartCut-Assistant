@@ -365,6 +365,11 @@ def _real_cases(ffmpeg, folder):
             finally:
                 del autocut.round
             out.append({"fn": "real_levels", "file": name, "result": levels, "raw": [row["db"] for row in raw]})
+            if info["has_video"]:
+                for step in (2.0, 1.0):
+                    times, diffs = index.sample_motion(path, step, 96)
+                    out.append({"fn": "real_motion", "file": name, "step": step,
+                                "times": [float(t) for t in times], "diffs": [float(d) for d in diffs]})
             ordinals = [stream["ordinal"] for stream in info["audio_streams"]] or [0]
             for ordinal in ordinals:
                 out.append({"fn": "real_decode", "file": name, "tracks": [ordinal],
