@@ -18,6 +18,7 @@
     <ProjectReference Include="..\..\src\SmartCut.Core\SmartCut.Core.csproj" />
     <ProjectReference Include="..\..\src\SmartCut.Bridge\SmartCut.Bridge.csproj" />
     <ProjectReference Include="..\..\src\SmartCut.Media\SmartCut.Media.csproj" />
+    <ProjectReference Include="..\..\src\SmartCut.Analyze\SmartCut.Analyze.csproj" />
   </ItemGroup>
 
   <ItemGroup>
