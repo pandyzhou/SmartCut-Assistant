@@ -23,6 +23,7 @@ const string Usage = """
                  --python 程序        运行 bridge_worker.py 的 Python（默认 .venv 里的）
                  --python-run-script  Python 程序是打包版 SmartCut（用 --run-script 跑脚本）
                  --parent-pid 进程号  这个进程退出时桥也退出
+                 --python-edit        完整智能剪辑改回 Python（默认用 C# 流水线）
       probe      列出媒体文件的音轨并测电平：smartcut probe 文件 [--home 目录]
       ffmpeg     检查 FFmpeg，缺了就下载固定版本并校验：smartcut ffmpeg [--home 目录]
       analyze    分析素材、写出索引（替代 index.py）：smartcut analyze 文件 --out 索引目录
@@ -37,8 +38,8 @@ const string Usage = """
       llm        本地大模型的运行库：smartcut llm setup [--home 目录]
                  下载并校验 llama.cpp（b12559，有 N 卡时带 CUDA 版）到 bin\llama\
 
-    桥的完整智能剪辑默认交给 Python；设环境变量 SMARTCUT_SMART_EDIT=dotnet（或 bridge 加 --dotnet-edit）
-    就改用 C# 规则流水线。
+    桥的完整智能剪辑默认走 C# 流水线；设环境变量 SMARTCUT_SMART_EDIT=python（或 bridge 加 --python-edit）
+    就改回 Python。
     """;
 
 string version = typeof(Program).Assembly
@@ -80,7 +81,7 @@ static int RunBridge(string[] options)
     string? python = null;
     bool runScript = false;
     int? parentPid = null;
-    bool dotnetEdit = string.Equals(Environment.GetEnvironmentVariable("SMARTCUT_SMART_EDIT"), "dotnet", StringComparison.OrdinalIgnoreCase);
+    bool dotnetEdit = !string.Equals(Environment.GetEnvironmentVariable("SMARTCUT_SMART_EDIT")?.Trim(), "python", StringComparison.OrdinalIgnoreCase);
     for (int i = 0; i < options.Length; i++)
     {
         string option = options[i];
@@ -106,6 +107,9 @@ static int RunBridge(string[] options)
                     break;
                 case "--dotnet-edit":
                     dotnetEdit = true;
+                    break;
+                case "--python-edit":
+                    dotnetEdit = false;
                     break;
                 default:
                     Console.Error.WriteLine($"未知选项：{option}");
@@ -143,7 +147,7 @@ static int RunBridge(string[] options)
         Console.WriteLine($"PR 桥已启动：http://127.0.0.1:{host.Port}/health");
         if (dotnetEdit)
         {
-            Console.WriteLine("完整智能剪辑：C# 规则流水线");
+            Console.WriteLine("完整智能剪辑：C# 流水线");
         }
         using var stop = new CancellationTokenSource();
         Console.CancelKeyPress += (_, e) =>

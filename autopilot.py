@@ -151,13 +151,14 @@ def _run_signature(src, index_dir, mode, level, tracks, use_bgm,
 
 
 def _dotnet_analyzer_exe():
-    """smartcut.exe when SMARTCUT_ANALYZE=dotnet asks for the C# analyzer, else None.
+    """smartcut.exe for the C# analyzer, the default when it is installed; else None.
 
     The C# port (dotnet/) writes the same smartcut.material-index v2, signed with the
-    same ASR profile signature, so the rest of the pipeline reads it unchanged.  Without
-    the switch, or without the exe, the Python analyzer runs as always.
+    same ASR profile signature, so the rest of the pipeline reads it unchanged.
+    SMARTCUT_ANALYZE=python keeps the Python analyzer; without the exe, or when the
+    C# analyzer fails, the Python analyzer runs as before.
     """
-    if (os.environ.get("SMARTCUT_ANALYZE") or "").strip().lower() != "dotnet":
+    if (os.environ.get("SMARTCUT_ANALYZE") or "").strip().lower() == "python":
         return None
     for candidate in (os.environ.get("SMARTCUT_ANALYZE_EXE"),
                       os.path.join(BASE, "bin", "smartcut", "smartcut.exe"),

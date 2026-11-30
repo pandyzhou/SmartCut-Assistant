@@ -24,7 +24,9 @@
 
 1. **golden**：在 Windows 上运行 `tools/golden/run_all.py`，把 Python 函数的输出写成 JSON；
 2. **test**：编译解决方案，运行测试，和 golden 逐项比对；
-3. **publish**：发布自包含的单文件 `smartcut.exe`（win-x64），在运行页面的 artifact 里下载。
+3. **publish**：发布自包含的单文件 `smartcut.exe` 和 `SmartCutApp.exe`（win-x64），在运行页面的 artifact 里下载。
+
+推送 `v*` 标签时由 `release.yml` 发布，见下面的“发布（阶段 7）”。
 
 本地不需要、也不要编译。
 
@@ -32,15 +34,31 @@
 
 `tools/golden/g_<模块>.py` 调用 Python 函数，记录输入和输出；C# 测试读这些 JSON，用同样的输入调用移植后的代码，要求结果完全相同（浮点数按位比较）。数据每次都在 CI 里从当前的 Python 代码现场生成，不提交进仓库。
 
+Python 模块被 C# 完全接管并删除后，它最后一次的输出冻结在 `tests/SmartCut.Tests/Fixed/` 里，C# 继续对照这份固定数据（目前有 `fcpxml.json`，来自已删除的 `export_xml.py`）。
+
 ## Premiere 桥（阶段 2）
 
 `smartcut.exe bridge` 替代 `sync_server.py`，接口完全相同，PR 面板和 host.jsx 不用改：
 
 - 会话文件、令牌校验、来源检查、音轨设置、序列接收、请求日志、F9 热键由 C# 处理；智能剪辑任务的状态、日志、指纹冻结和交付核对也在 C# 里；
 - 转写、旧的单步 AI 剪辑、发按键、点时间轴，以及智能剪辑的实际计算，暂时由 `bridge_worker.py` 在 Python 里完成，每个请求一个子进程；
-- 默认仍用 Python 桥。设环境变量 `SMARTCUT_BRIDGE=dotnet`，并把 `smartcut.exe` 放到 `bin\smartcut\`（或用 `SMARTCUT_BRIDGE_EXE` 指定路径），SmartCut 启动时就改用 C# 桥；找不到时自动退回 Python 桥。
+- `bin\smartcut\smartcut.exe`（或 `SMARTCUT_BRIDGE_EXE` 指定的路径）存在时，SmartCut 启动就用 C# 桥；找不到或起不来时自动退回 Python 桥。设环境变量 `SMARTCUT_BRIDGE=python` 可以强制用 Python 桥。
 
 CI 里有一个对拍测试：同时启动 `sync_server.py` 和 C# 桥，发同一组请求，要求状态码、响应头、JSON 和写出的文件完全一致。
+
+## 发布（阶段 7）
+
+推送标签 `v<版本号>`（如 `v2.0.0`，带 `-` 的如 `v2.0.0-preview.1` 发成预发布）后，`.github/workflows/release.yml`：
+
+1. 先完整跑一遍 dotnet 工作流（golden 对照和全部测试），不过就不发布；
+2. 以标签里的版本号发布 `smartcut.exe` 和 `SmartCutApp.exe`；
+3. 用 Inno Setup（在 CI 里安装和编译，脚本是 `dotnet/installer/SmartCut.iss`）打成 `SmartCut-Setup-<版本>.exe`：装到当前用户的 `%LOCALAPPDATA%\Programs\SmartCut`，不要管理员权限；带上 `conf\`、Premiere 面板、许可证和第三方说明。升级时用户会改的 `terms.txt`、`asr_terms.txt`、`llm.json` 不覆盖；卸载时删掉运行时下载的 `bin\` 和 `logs\`，保留模型、设置和工作目录；
+4. 另出 `SmartCut-PR-Panel-<版本>.zip`（面板，解压就是 `com.smartcut.prbridge` 目录）、CycloneDX SBOM（`tools/release/dotnet_sbom.py` 从 NuGet 依赖和各包的 nuspec 生成，没有声明许可的包会让发布失败，人工核对后写进 `tools/release/dotnet_licenses.json`）和 `SHA256SUMS.txt`；
+5. 创建 GitHub Release，说明里列出上一个标签以来的提交标题。
+
+在 Actions 页面手动运行 release 工作流（填一个版本号）只打包成 artifact，不发布。
+
+Python 版的默认值也随这一阶段切换：`bin\smartcut\smartcut.exe` 在时，Premiere 桥、素材分析和面板的完整智能剪辑默认走 C#，找不到或失败时自动退回 Python（`SMARTCUT_BRIDGE` / `SMARTCUT_ANALYZE` / `SMARTCUT_SMART_EDIT` 设成 `python` 可强制用 Python）。已被 C# 接管、又没有别的代码引用的 Python 模块删除：目前只有 `export_xml.py`。其余模块仍是 Python 版的退路或还被别的 Python 代码用到，暂时保留。
 
 ## 大模型层（阶段 6）
 
@@ -92,7 +110,7 @@ smartcut cut 素材.mkv [--keep 75] [--mode gameplay|general] [--tracks 1,2] [--
 
 每一步都按 `edit_plan` 的格式把剪辑计划写进 `索引/plans/`，哈希和 Python 的算法一致：同样的素材和设置再跑一次，计划文件完全相同。
 
-**PR 面板的一键智能剪辑**：在已经用 C# 桥（`SMARTCUT_BRIDGE=dotnet`）的基础上，再设 `SMARTCUT_SMART_EDIT=dotnet`（或 `smartcut bridge --dotnet-edit`），面板的“完整智能剪辑”就改走这条流水线。返回的保留段、删除区间、按键序列、工程路径和简繁两条字幕轨与 Python 版格式相同，面板和 host.jsx 不用改。默认仍走 Python 的模型剪辑。
+**PR 面板的一键智能剪辑**：用 C# 桥时，面板的“完整智能剪辑”默认走这条流水线（初剪交给模型，见阶段 6）。返回的保留段、删除区间、按键序列、工程路径和简繁两条字幕轨与 Python 版格式相同，面板和 host.jsx 不用改。设 `SMARTCUT_SMART_EDIT=python`（或 `smartcut bridge --python-edit`）改回 Python 的剪辑流程。
 
 和 Python 版的区别：
 
@@ -110,7 +128,7 @@ smartcut cut 素材.mkv [--keep 75] [--mode gameplay|general] [--tracks 1,2] [--
 | `autocut._single_select_timeline_cmd` 及其辅助函数、`_video_enc_args`、`out_resolution` | `Core.Render.RenderCommand` |
 | `autocut.render`（硬切）、`_nvenc_ok` | `Media.Renderer` |
 | `autocut.export_subs`（SRT）、`pr_subtitles.write_editable_tracks` | `Pipeline.SubtitleFiles` |
-| `export_xml.build_xml` | `Core.Premiere.FcpXml` |
+| `export_xml.build_xml`（Python 文件已删除） | `Core.Premiere.FcpXml` |
 | `index.index_freshness` | `Pipeline.IndexFreshness` |
 | `pr_workflow.run`、`bridge_worker.smart_edit`、`sync_server.find_index` / `allocate_project_paths` | `Pipeline.PremiereSmartEdit` |
 | `autopilot.run_one` 的阶段编排（规则版） | `Pipeline.CutPipeline` |
@@ -126,7 +144,7 @@ smartcut cut 素材.mkv [--keep 75] [--mode gameplay|general] [--tracks 1,2] [--
 
 暂时不做、写成空值（Python 下游本来就能处理）：重听修复、本地模型的语义分析和打分、卡片缩略图、`neutral`、字幕波形微调。
 
-接入方式：设环境变量 `SMARTCUT_ANALYZE=dotnet`，并把 `smartcut.exe` 放到 `bin\smartcut\`（或用 `SMARTCUT_ANALYZE_EXE` 指定），autopilot 的“素材分析员”就改用 C# 分析器；失败或找不到时自动改用 Python。
+接入方式：`bin\smartcut\smartcut.exe`（或 `SMARTCUT_ANALYZE_EXE` 指定的路径）存在时，autopilot 的“素材分析员”默认用 C# 分析器；失败或找不到时自动改用 Python。设 `SMARTCUT_ANALYZE=python` 强制用 Python 分析器。
 
 CI 里有一个集成测试：在测试视频上跑完整分析，再调用真正的 Python 代码检查，`index_freshness` 必须判定“可复用”，`autocut.load_index` 和 `get_segment_evidence` 必须能读。
 

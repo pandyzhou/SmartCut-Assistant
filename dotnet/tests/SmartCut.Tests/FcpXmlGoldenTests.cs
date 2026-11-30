@@ -5,14 +5,17 @@ using SmartCut.Core.Premiere;
 
 namespace SmartCut.Tests;
 
-/// <summary>FcpXml against export_xml.build_xml: the same file, byte for byte.</summary>
+/// <summary>
+/// FcpXml against export_xml.build_xml: the same file, byte for byte. export_xml.py is gone (C# took
+/// it over), so the cases are its last output, frozen in Fixedcpxml.json.
+/// </summary>
 public class FcpXmlGoldenTests
 {
     [Fact]
     public void MatchesPython()
     {
         var bad = new Mismatches("fcpxml");
-        foreach (JsonElement c in GoldenData.Cases("fcpxml"))
+        foreach (JsonElement c in GoldenData.FixedCases("fcpxml"))
         {
             switch (c.GetProperty("fn").GetString())
             {

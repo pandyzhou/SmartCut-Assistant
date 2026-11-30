@@ -6,9 +6,12 @@ name: dotnet
 # media code run the same ffmpeg on the same files.
 
 on:
+  # Tags are left to release.yml, which runs this whole workflow first (workflow_call).
   push:
+    branches: ["**"]
   pull_request:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read

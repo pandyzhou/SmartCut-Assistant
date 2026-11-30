@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""SMARTCUT_BRIDGE=dotnet switches the Premiere bridge to the C# smartcut.exe."""
+"""The Premiere bridge is the C# smartcut.exe when installed; SMARTCUT_BRIDGE=python keeps Python."""
 import os
 import sys
 import tempfile
@@ -10,22 +10,30 @@ import app_main
 
 
 class DotnetBridgeSwitchTests(unittest.TestCase):
-    def test_python_bridge_stays_default(self):
-        with tempfile.TemporaryDirectory() as root, mock.patch.dict(os.environ, {}, clear=False):
-            os.environ.pop("SMARTCUT_BRIDGE", None)
-            self.assertIsNone(app_main._dotnet_bridge_exe(root))
+    @staticmethod
+    def _with_exe(root):
+        exe = os.path.join(root, "bin", "smartcut", "smartcut.exe")
+        os.makedirs(os.path.dirname(exe))
+        open(exe, "wb").close()
+        return exe
 
-    def test_opt_in_finds_exe_beside_the_app(self):
+    def test_installed_exe_is_the_default(self):
         with tempfile.TemporaryDirectory() as root:
-            exe = os.path.join(root, "bin", "smartcut", "smartcut.exe")
-            os.makedirs(os.path.dirname(exe))
-            open(exe, "wb").close()
-            with mock.patch.dict(os.environ, {"SMARTCUT_BRIDGE": "dotnet", "SMARTCUT_BRIDGE_EXE": ""}):
-                self.assertEqual(exe, app_main._dotnet_bridge_exe(root))
+            exe = self._with_exe(root)
+            for value in ("", "dotnet"):
+                with self.subTest(value=value), \
+                        mock.patch.dict(os.environ, {"SMARTCUT_BRIDGE": value, "SMARTCUT_BRIDGE_EXE": ""}):
+                    self.assertEqual(exe, app_main._dotnet_bridge_exe(root))
 
-    def test_opt_in_without_exe_falls_back(self):
+    def test_python_bridge_can_be_asked_for(self):
         with tempfile.TemporaryDirectory() as root:
-            with mock.patch.dict(os.environ, {"SMARTCUT_BRIDGE": "dotnet", "SMARTCUT_BRIDGE_EXE": ""}):
+            self._with_exe(root)
+            with mock.patch.dict(os.environ, {"SMARTCUT_BRIDGE": "python", "SMARTCUT_BRIDGE_EXE": ""}):
+                self.assertIsNone(app_main._dotnet_bridge_exe(root))
+
+    def test_without_exe_falls_back(self):
+        with tempfile.TemporaryDirectory() as root:
+            with mock.patch.dict(os.environ, {"SMARTCUT_BRIDGE": "", "SMARTCUT_BRIDGE_EXE": ""}):
                 self.assertIsNone(app_main._dotnet_bridge_exe(root))
 
     def test_bridge_command_carries_home_python_and_parent(self):

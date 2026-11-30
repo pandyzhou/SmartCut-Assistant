@@ -49,13 +49,13 @@ def _start_pr_bridge_service() -> None:
 
 
 def _dotnet_bridge_exe(root):
-    """The C# Premiere bridge when the user opted in with SMARTCUT_BRIDGE=dotnet.
+    """The C# Premiere bridge (``smartcut.exe bridge``), the default when it is installed.
 
-    While the port is in progress the Python bridge stays the default. The
-    C# one is ``smartcut.exe`` from SMARTCUT_BRIDGE_EXE, or from bin/smartcut
-    beside the app; without it SmartCut keeps using the Python bridge.
+    The exe comes from SMARTCUT_BRIDGE_EXE, or bin/smartcut beside the app.
+    SMARTCUT_BRIDGE=python keeps the Python bridge; without the exe, or when it
+    cannot be started, SmartCut uses the Python bridge as before.
     """
-    if os.environ.get("SMARTCUT_BRIDGE", "").strip().lower() != "dotnet":
+    if os.environ.get("SMARTCUT_BRIDGE", "").strip().lower() == "python":
         return None
     candidates = (
         os.environ.get("SMARTCUT_BRIDGE_EXE") or "",

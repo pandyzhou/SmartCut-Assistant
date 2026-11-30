@@ -1,0 +1,152 @@
+name: release
+
+# Pushing a tag v<版本号> (for example v2.0.0 or v2.0.0-preview.1) builds and publishes the C#
+# edition: the whole dotnet workflow (golden comparison and tests) runs first, then the
+# single-file exes are packed into an Inno Setup installer, with the Premiere panel as a zip,
+# a CycloneDX SBOM and SHA-256 sums, and a GitHub Release is created from them. A version with
+# a "-" suffix becomes a pre-release. Run it by hand (workflow_dispatch) to get the same files
+# as an artifact without publishing anything.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "版本号（手动运行只打包成 artifact，不发布 Release）"
+        required: true
+        default: "0.0.0-dev"
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    uses: ./.github/workflows/dotnet.yml
+
+  package:
+    name: Installer, panel zip, SBOM
+    needs: verify
+    runs-on: windows-latest
+    timeout-minutes: 40
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "10.0.x"
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Version
+        id: version
+        shell: pwsh
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          $v = if ($env:REF_TYPE -eq "tag") { $env:REF_NAME.Substring(1) } else { $env:INPUT_VERSION }
+          if ($v -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') { throw "版本号格式不对：$v（应为 2.0.0 或 2.0.0-preview.1）" }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          "numeric=$(($v -split '-')[0])" >> $env:GITHUB_OUTPUT
+      - name: Publish the exes
+        working-directory: dotnet
+        shell: pwsh
+        run: |
+          foreach ($project in "src/SmartCut.Cli/SmartCut.Cli.csproj", "src/SmartCut.App/SmartCut.App.csproj") {
+            dotnet publish $project -c Release -r win-x64 --self-contained -p:PublishSingleFile=true `
+              -p:Version=${{ steps.version.outputs.numeric }} -p:InformationalVersion=${{ steps.version.outputs.version }} -o ../publish
+            if ($LASTEXITCODE -ne 0) { throw "dotnet publish 失败：$project" }
+          }
+      - name: Stage the installer contents
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force staging, release | Out-Null
+          Copy-Item publish/SmartCutApp.exe, publish/smartcut.exe staging/
+          Copy-Item conf staging/conf -Recurse
+          Copy-Item pr_bridge staging/pr_bridge -Recurse
+          Copy-Item LICENSE staging/LICENSE.txt
+      - name: SBOM and third-party notices
+        working-directory: dotnet
+        shell: pwsh
+        run: |
+          dotnet list src/SmartCut.Cli/SmartCut.Cli.csproj package --include-transitive --format json > ../list-cli.json
+          dotnet list src/SmartCut.App/SmartCut.App.csproj package --include-transitive --format json > ../list-app.json
+          $runtime = (dotnet --list-runtimes | Select-String '^Microsoft\.NETCore\.App (10\.\S+)' | ForEach-Object { $_.Matches[0].Groups[1].Value } | Select-Object -Last 1)
+          python ../tools/release/dotnet_sbom.py --version ${{ steps.version.outputs.version }} --runtime "$runtime" --out ../staging ../list-cli.json ../list-app.json
+          if ($LASTEXITCODE -ne 0) { throw "有 NuGet 包没有声明许可：核对后写进 tools/release/dotnet_licenses.json" }
+      - name: Premiere panel zip
+        shell: pwsh
+        run: |
+          $panel = Join-Path $env:RUNNER_TEMP "panel/com.smartcut.prbridge"
+          New-Item -ItemType Directory -Force $panel | Out-Null
+          Copy-Item staging/pr_bridge/* $panel -Recurse
+          Compress-Archive -Path $panel -DestinationPath "release/SmartCut-PR-Panel-${{ steps.version.outputs.version }}.zip"
+      - name: Inno Setup installer
+        shell: pwsh
+        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "Inno Setup 安装失败" }
+          }
+          & $iscc "/DAppVersion=${{ steps.version.outputs.version }}" "/DNumericVersion=${{ steps.version.outputs.numeric }}" `
+            "/DStage=$PWD\staging" "/DOutDir=$PWD\release" dotnet\installer\SmartCut.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC 编译失败" }
+      - name: SBOM and checksums
+        shell: pwsh
+        run: |
+          Copy-Item staging/SmartCut-dotnet.cdx.json "release/SmartCut-${{ steps.version.outputs.version }}.cdx.json"
+          Get-ChildItem release -File | Sort-Object Name | ForEach-Object {
+            "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name
+          } | Set-Content -Encoding utf8NoBOM release/SHA256SUMS.txt
+          Get-ChildItem release | Format-Table Name, Length
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-files
+          path: release
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    name: GitHub Release
+    needs: package
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-files
+          path: release
+      - name: Release notes from the commit messages since the previous tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          previous=$(git tag --list 'v*' --sort=-version:refname | grep -vx "$TAG" | head -n 1 || true)
+          range="$TAG"
+          if [ -n "$previous" ]; then range="$previous..$TAG"; fi
+          {
+            echo "## SmartCut 智能剪辑助手（C# 版）${TAG#v}"
+            echo
+            echo "下载 \`SmartCut-Setup-${TAG#v}.exe\` 安装（装到当前用户目录，不需要管理员权限）。FFmpeg、语音识别模型和本地大模型在第一次用到时下载并校验。"
+            echo "\`SmartCut-PR-Panel-${TAG#v}.zip\` 是 Premiere 面板，也可以在程序里点“安装 PR 插件”自动装。"
+            echo
+            echo "### 改动"
+            git log --no-merges --pretty='- %s' "$range"
+          } > notes.md
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          flags=""
+          case "$TAG" in *-*) flags="--prerelease";; esac
+          gh release create "$TAG" release/* --verify-tag --title "SmartCut ${TAG#v}" --notes-file notes.md $flags

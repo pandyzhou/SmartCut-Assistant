@@ -17,6 +17,16 @@ internal static class GoldenData
         : throw new InvalidOperationException(
             "没有设置 SMARTCUT_GOLDEN_DIR：golden 数据由 CI 里的 tools/golden/run_all.py 从 Python 代码生成");
 
+    /// <summary>
+    /// Reference outputs frozen into the repository (tests\SmartCut.Tests\Fixed) for Python modules
+    /// that were deleted once C# took them over: the last output the Python code gave.
+    /// </summary>
+    public static IReadOnlyList<JsonElement> FixedCases(string module)
+    {
+        using JsonDocument doc = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixed", module + ".json")));
+        return doc.RootElement.GetProperty("cases").EnumerateArray().Select(c => c.Clone()).ToList();
+    }
+
     public static IReadOnlyList<JsonElement> Cases(string module)
     {
         using JsonDocument doc = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(Dir, module + ".json")));
