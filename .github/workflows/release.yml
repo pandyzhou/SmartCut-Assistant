@@ -29,6 +29,8 @@ jobs:
     needs: verify
     runs-on: windows-latest
     timeout-minutes: 40
+    env:
+      PYTHONUTF8: "1"
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:

@@ -29,7 +29,8 @@ public class LlmClientTests
             }
             var (status, text) = answer(row);
             byte[] bytes = Encoding.UTF8.GetBytes(text);
-            return new BridgeResponse(status, [new("Content-Type", "application/json"), new("Content-Length", bytes.Length.ToString())], bytes);
+            // The stand-in closes the connection after each answer; saying so keeps HttpClient from reusing it.
+            return new BridgeResponse(status, [new("Content-Type", "application/json"), new("Content-Length", bytes.Length.ToString()), new("Connection", "close")], bytes);
         });
         server.Start();
         return server;
