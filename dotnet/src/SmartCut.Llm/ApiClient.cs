@@ -391,7 +391,7 @@ public sealed partial class ApiClient : IChatModel
                 if (!response.IsSuccessStatusCode)
                 {
                     int code = (int)response.StatusCode;
-                    string detail = PyObj.Slice(raw, 0, 2000);
+                    string detail = PyText.Slice(raw, 0, 2000);
                     lastError = $"HTTP {code}{(detail.Length > 0 ? "：" + detail : "")}";
                     if (code is 429 or 500 or 502 or 503 or 504 && attempt == 1)
                     {
@@ -431,7 +431,7 @@ public sealed partial class ApiClient : IChatModel
         }
         string safe = Redact(lastError ?? "未知错误");
         LogFailure(endpoint, safe);
-        throw new ApiRequestException("AI API 请求失败：" + PyObj.Slice(safe, 0, 500));
+        throw new ApiRequestException("AI API 请求失败：" + PyText.Slice(safe, 0, 500));
     }
 
     private static string ReadText(HttpResponseMessage response, CancellationToken cancel)
@@ -499,7 +499,7 @@ public sealed partial class ApiClient : IChatModel
         {
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(LogPath))!);
             string stamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
-            string error = PyObj.Slice(Redact(message).Replace("\r", " ").Replace("\n", " "), 0, 1200);
+            string error = PyText.Slice(Redact(message).Replace("\r", " ").Replace("\n", " "), 0, 1200);
             string line = $"[{stamp}] provider={Provider} role={Role} model={(Model.Length > 0 ? Model : "(empty)")} endpoint={PublicEndpoint(endpoint)} error={error}\n";
             File.AppendAllText(LogPath, Redact(line), new UTF8Encoding(false));
         }

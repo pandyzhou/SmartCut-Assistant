@@ -83,10 +83,10 @@ internal static class ModelEditStage
         List<ChapterRow> rows = ModelEditor.ChapterLines(units, chapters);
         string wholeBody = ModelEditor.Body(rows, annotated: annotated);
         List<EditorBatch> batches = ModelEditor.BatchRows(rows, annotated: annotated, maxChars: Math.Max(400, ModelEditor.MaxBodyChars - 240));
-        log($"   时间轴：{PyObj.Length(wholeBody)} 字（章 + 事件），分 {batches.Count} 批完整判断");
+        log($"   时间轴：{PyText.Length(wholeBody)} 字（章 + 事件），分 {batches.Count} 批完整判断");
         double target = Math.Max(0.15, Math.Min(1.0, keepRatio));
         log($"   力度：{level} / 目标保留 {Py.FormatFixed(target * 100.0, 0)}%（模型按内容价值分配）");
-        if (PyObj.Length(wholeBody) > ModelEditor.MaxBodyChars)
+        if (PyText.Length(wholeBody) > ModelEditor.MaxBodyChars)
         {
             log($"   时间轴超过 {ModelEditor.MaxBodyChars} 字，已按章拆成 {batches.Count} 批（没有截掉事件）");
         }
@@ -117,7 +117,7 @@ internal static class ModelEditStage
         ModelEditor.CoverageReport(keep, units, duration, log);
         double actual = ModelEditor.UnitsIn(keep, units) / (double)units.Count;
         double timeline = duration > 0 ? Py.Sum(keep.Select(s => s.End - s.Start)) / duration : 0.0;
-        log("   模型理由：" + PyObj.Slice(plan.Reason, 0, 120));
+        log("   模型理由：" + PyText.Slice(plan.Reason, 0, 120));
         var evidence = new Dictionary<string, object?>
         {
             ["delete"] = delete.Select(s => (object?)new List<object?> { s.Start, s.End }).ToList(),

@@ -446,7 +446,7 @@ public static partial class ModelEditor
         IReadOnlyList<object?>? annotated, IReadOnlyList<string?>? tags, int maxChars)
     {
         string rendered = Body([row], frames, sceneNotes, annotated, tags);
-        if (PyObj.Length(rendered) <= maxChars || row.Inside.Count == 0)
+        if (PyText.Length(rendered) <= maxChars || row.Inside.Count == 0)
         {
             return [new Atom(row, row.Start, row.End)];
         }
@@ -459,7 +459,7 @@ public static partial class ModelEditor
             string candidateText = Body([row with { Inside = candidate }], frames, sceneNotes, annotated, tags);
             TimelineEvent e = item.Event;
             bool overlapsCurrent = frontier is { } f && e.A < f - 1e-6;
-            if (current.Count > 0 && PyObj.Length(candidateText) > maxChars && !overlapsCurrent)
+            if (current.Count > 0 && PyText.Length(candidateText) > maxChars && !overlapsCurrent)
             {
                 groups.Add(current);
                 current = [item];
@@ -523,7 +523,7 @@ public static partial class ModelEditor
     private static string ReadonlyEventLine(int chapter, TimelineEvent e, IReadOnlyList<object?>? annotated, IReadOnlyList<string?>? tags)
     {
         string line = EventLine(chapter, e, annotated, tags);
-        return PyObj.Length(line) <= 360 ? line : PyObj.Slice(line, 0, 357) + "…";
+        return PyText.Length(line) <= 360 ? line : PyText.Slice(line, 0, 357) + "…";
     }
 
     /// <summary>_attach_neighbor_context: proves every core event is in exactly one batch, then adds two read-only events on each side.</summary>
@@ -568,7 +568,7 @@ public static partial class ModelEditor
         {
             var candidate = new List<Atom>(current) { atom };
             string text = Body(candidate.Select(a => a.Row), frames, sceneNotes, annotated, tags);
-            if (current.Count > 0 && PyObj.Length(text) > maxChars)
+            if (current.Count > 0 && PyText.Length(text) > maxChars)
             {
                 batches.Add(BatchFromAtoms(current, frames, sceneNotes, annotated, tags));
                 current = [atom];
@@ -645,7 +645,7 @@ public static partial class ModelEditor
     {
         List<object?> list => list.Count,
         Dictionary<string, object?> map => map.Count,
-        string s => PyObj.Length(s),
+        string s => PyText.Length(s),
         _ => throw new InvalidOperationException("模型的删除字段类型无效（object has no len()）"),
     };
 
@@ -807,7 +807,7 @@ public static partial class ModelEditor
                 values = list;
                 break;
             case string s:
-                values = PyObj.CodePoints(s).Select(c => (object?)char.ConvertFromUtf32(c)).ToList();
+                values = PyText.CodePoints(s).Select(c => (object?)char.ConvertFromUtf32(c)).ToList();
                 break;
             case Dictionary<string, object?>:
                 throw new InvalidOperationException("模型的删除区间格式无效（KeyError: 0）");
@@ -932,7 +932,7 @@ public static partial class ModelEditor
     }
 
     /// <summary>_clean_script_text: whitespace collapsed, cut to <paramref name="limit"/> characters.</summary>
-    public static string CleanScriptText(object? value, int limit) => PyObj.Slice(Collapse(PyObj.Truthy(value) ? PyObj.Str(value) : ""), 0, limit);
+    public static string CleanScriptText(object? value, int limit) => PyText.Slice(Collapse(PyObj.Truthy(value) ? PyObj.Str(value) : ""), 0, limit);
 
     /// <summary>_script_context: the writer's mainline and the script sections this batch overlaps.</summary>
     public static (string Text, List<Dictionary<string, object?>> Sections) ScriptContext(Dictionary<string, object?>? script, double start, double end, string level)
@@ -1109,7 +1109,7 @@ public static partial class ModelEditor
                 ["script_mainline"] = scriptMainline,
                 ["script_level"] = scriptLevel,
                 ["script_sections"] = scriptSections.Cast<object?>().ToList(),
-                ["body_chars"] = (long)PyObj.Length(batch.Body),
+                ["body_chars"] = (long)PyText.Length(batch.Body),
                 ["delete"] = batchDelete.Select(s => (object?)new List<object?> { Py.Round(s.Start, 3), Py.Round(s.End, 3) }).ToList(),
                 ["reason"] = reason,
             });
@@ -1241,7 +1241,7 @@ public static partial class ModelEditor
 
     private static string Ids(IReadOnlyList<string> ids) => ids.Count > 0 ? string.Join(",", ids) : "无";
 
-    private static string Collapse(string text) => string.Join(" ", PyObj.SplitWhitespace(text ?? ""));
+    private static string Collapse(string text) => string.Join(" ", PyText.SplitWhitespace(text ?? ""));
 
     [GeneratedRegex(@"\{.*\}", RegexOptions.Singleline)]
     private static partial Regex OuterObject();

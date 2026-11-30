@@ -109,7 +109,7 @@ public static partial class ProofreadRules
         {
             return "校对不得增删或替换标点";
         }
-        int[] l = PyObj.CodePoints(left), r = PyObj.CodePoints(right);
+        int[] l = PyText.CodePoints(left), r = PyText.CodePoints(right);
         int touched = 0;
         foreach (Opcode op in new SequenceMatcher(l, r).GetOpcodes())
         {
@@ -175,7 +175,7 @@ public static partial class ProofreadRules
         var terms = new List<string>();
         foreach (var (_, right) in pairs)
         {
-            if (PyObj.Length(right) >= 3 && !terms.Contains(right))
+            if (PyText.Length(right) >= 3 && !terms.Contains(right))
             {
                 terms.Add(right);
             }
@@ -188,12 +188,12 @@ public static partial class ProofreadRules
             }
         }
         text = LongestFirst(terms).Replace(text, "");
-        int[] points = PyObj.CodePoints(text);
+        int[] points = PyText.CodePoints(text);
         var found = new List<(int Position, string Token)>();
         int[] masked = (int[])points.Clone();
         foreach (Match m in PluralPronoun().Matches(text))
         {
-            int start = CodePointIndex(text, m.Index), length = PyObj.Length(m.Value);
+            int start = CodePointIndex(text, m.Index), length = PyText.Length(m.Value);
             found.Add((start, m.Value));
             for (int i = start; i < start + length; i++)
             {
@@ -211,9 +211,9 @@ public static partial class ProofreadRules
                 continue;
             }
             int before = index > 0 ? points[index - 1] : -1;
-            string after = PyObj.FromCodePoints(points.Skip(index + 1));
+            string after = PyText.FromCodePoints(points.Skip(index + 1));
             bool standalone = index == 0
-                || PyObj.IsSpace(before)
+                || PyText.IsSpace(before)
                 || before <= 0xFFFF && "，。！？、；：,.!?;:".Contains((char)before)
                 || before <= 0xFFFF && grammarBefore.Contains((char)before)
                 || grammarAfter.Any(word => after.StartsWith(word, StringComparison.Ordinal));
@@ -222,7 +222,7 @@ public static partial class ProofreadRules
                 found.Add((index, char.ConvertFromUtf32(masked[index])));
             }
         }
-        return found.OrderBy(f => f.Position).ThenBy(f => f.Token, PyObj.CodePointOrder).Select(f => f.Token).ToList();
+        return found.OrderBy(f => f.Position).ThenBy(f => f.Token, PyText.CodePointOrder).Select(f => f.Token).ToList();
     }
 
     private static List<string> Punctuation(string text)
@@ -245,13 +245,13 @@ public static partial class ProofreadRules
     private static Regex LongestFirst(IEnumerable<string> words)
     {
         // sorted(key=len, reverse=True) is stable: equal lengths keep their order.
-        var ordered = words.Select((w, i) => (w, i)).OrderByDescending(x => PyObj.Length(x.w)).ThenBy(x => x.i).Select(x => Regex.Escape(x.w));
+        var ordered = words.Select((w, i) => (w, i)).OrderByDescending(x => PyText.Length(x.w)).ThenBy(x => x.i).Select(x => Regex.Escape(x.w));
         return new Regex(string.Join("|", ordered), RegexOptions.CultureInvariant);
     }
 
     private static List<string> Findall(Regex regex, string text) => regex.Matches(text).Select(m => m.Value).ToList();
 
-    private static int CodePointIndex(string text, int utf16Index) => PyObj.Length(text[..utf16Index]);
+    private static int CodePointIndex(string text, int utf16Index) => PyText.Length(text[..utf16Index]);
 
     [GeneratedRegex(@"\s*←\s*|\s*\|\s*")]
     private static partial Regex GlossarySplit();

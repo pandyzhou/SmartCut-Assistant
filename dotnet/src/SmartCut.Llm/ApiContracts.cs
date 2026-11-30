@@ -457,7 +457,7 @@ public static partial class ApiContracts
                 Require(Full(raw, @"OK|(?:EXTEND|BACK)\s+[1-4]"), "接缝审片只能输出OK/EXTEND/BACK");
                 break;
             case "chapter_summary":
-                Require(lines.Count == 1 && PyObj.Length(raw) <= 25, "章节摘要必须是25字内的一句话");
+                Require(lines.Count == 1 && PyText.Length(raw) <= 25, "章节摘要必须是25字内的一句话");
                 break;
         }
         return raw;
