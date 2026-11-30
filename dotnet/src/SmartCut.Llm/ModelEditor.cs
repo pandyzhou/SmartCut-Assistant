@@ -619,10 +619,13 @@ public static partial class ModelEditor
                 prompt += "\n\n上次使用了自由秒数，不能直接执行。请重新输出当前批可写的 delete_events/delete_ranges 事件 ID。";
             }
             string answer = llm.Chat(SysPlan, prompt, 1200, 0.3, cancel);
-            Dictionary<string, object?>? plan = ParseJson(answer);
-            bool truthy = plan is { Count: > 0 };
-            bool eventShape = truthy && (plan!.GetValueOrDefault("delete_events") is List<object?> || plan.GetValueOrDefault("delete_ranges") is List<object?>);
-            bool legacyShape = truthy && plan!.GetValueOrDefault("delete") is List<object?>;
+            if (ParseJson(answer) is not { Count: > 0 } plan)
+            {
+                log($"   第 {attempt} 次输出不是合法剪辑单，再问一次");
+                continue;
+            }
+            bool eventShape = plan.GetValueOrDefault("delete_events") is List<object?> || plan.GetValueOrDefault("delete_ranges") is List<object?>;
+            bool legacyShape = plan.GetValueOrDefault("delete") is List<object?>;
             if (eventShape || legacyShape)
             {
                 if (legacyShape && !eventShape && attempt == 1)
@@ -631,7 +634,7 @@ public static partial class ModelEditor
                     log("   模型仍在使用自由秒数，要求改用 event_id 再答一次");
                     continue;
                 }
-                long count = PyLen(plan!.GetValueOrDefault("delete_events")) + PyLen(plan.GetValueOrDefault("delete_ranges"));
+                long count = PyLen(plan.GetValueOrDefault("delete_events")) + PyLen(plan.GetValueOrDefault("delete_ranges"));
                 log($"   模型给出 {count} 个事件删除决定{(legacyShape && !eventShape ? "（旧秒数兼容）" : "")}");
                 return plan;
             }

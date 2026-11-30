@@ -33,7 +33,7 @@ public class ModelEditorGoldenTests
     }
 
     [Fact]
-    public void SystemPromptMatchesPython() => Assert.Equal(Doc.GetProperty("sys_plan").GetString(), ModelEditor.SysPlan);
+    public void SystemPromptMatchesPython() => Assert.Equal(ModelEditor.SysPlan, Doc.GetProperty("sys_plan").GetString());
 
     [Fact]
     public void EditorMatchesPython()
