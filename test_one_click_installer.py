@@ -91,24 +91,6 @@ class OneClickInstallerTests(unittest.TestCase):
                 self.assertTrue(installer.install_premiere_plugin_best_effort())
             install.assert_called_once_with(source, target.root)
 
-    def test_entrypoints_default_to_auto_install_and_launch(self):
-        root = Path(__file__).resolve().parent
-        batch = (root / "安装并启动.bat").read_text(encoding="utf-8")
-        setup = (root / "setup_windows.ps1").read_text(encoding="utf-8")
-        choose = (root / "安装到指定目录.bat").read_text(encoding="utf-8")
-        directory_installer = (root / "安装器.py").read_text(encoding="utf-8")
-        self.assertTrue(batch.isascii())
-        self.assertNotIn("for %%", batch.lower())
-        self.assertIn('setup_windows.ps1', batch)
-        self.assertIn("[switch]$NoPremierePlugin", setup)
-        self.assertIn("'--run-script'", setup)
-        self.assertIn("3.12.10", setup)
-        self.assertIn("Python Software Foundation", setup)
-        self.assertIn("$process.ExitCode", setup)
-        self.assertIn("-ChooseInstallDirectory", choose)
-        self.assertIn('"--run-script", inst, "--no-launch"', directory_installer)
-        self.assertNotIn("$argsList += '--no-launch'", setup)
-
 
 if __name__ == "__main__":
     unittest.main()

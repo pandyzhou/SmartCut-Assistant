@@ -19,7 +19,7 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 
 #: 会调用本地模型的模块（谁调模型谁受约束）
 MODEL_FILES = ("longchain.py", "script_writer.py", "director.py",
-               "proofread.py", "judge.py")
+               "proofread.py")
 
 FORBIDDEN = (r"brains\.base", r"from\s+brains\s+import",
              r"AudioSource", r"WordSource", r"FrameSource",

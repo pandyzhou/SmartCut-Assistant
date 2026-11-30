@@ -15,7 +15,6 @@ env/
 runtime/
 
 # Build and packaged output
-build_tools/build/
 发布版/
 dist/
 build/

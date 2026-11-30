@@ -7,7 +7,7 @@
 设计原则：**每一步都先看产物在不在，在就跳过**。所以中途断了、装失败了，
 再双击一次会从没做完的那步继续，不会重头再来。
 
-用法（一般通过 setup_windows.ps1 运行）：
+用法（在程序目录里用任意 Python 3 运行，它会自己准备 .venv）：
     python installer.py            完整安装并启动
     python installer.py --no-launch  装完不启动（排查用）
     python installer.py --no-model   不下载语音模型（模型已有或想跳过）
@@ -41,7 +41,6 @@ REQ_FILE = os.path.join(BASE, "requirements.txt")
 CONSTRAINT_FILE = os.path.join(BASE, "constraints-runtime.txt")
 STAMP = os.path.join(BASE, ".installed")
 DEPS_STAMP = os.path.join(VENV, ".smartcut-requirements.sha256")
-STARTER = os.path.join(BASE, "启动SmartCut.bat")
 FROZEN_APP = bool(getattr(sys, "frozen", False) and os.path.isfile(sys.executable))
 
 MIRROR = "https://pypi.tuna.tsinghua.edu.cn/simple"
@@ -704,7 +703,7 @@ def install_premiere_plugin_best_effort():
         return True
     except Exception as exc:  # noqa: BLE001
         log("  自动安装未完成：%s" % exc)
-        log("  主程序继续安装；稍后可双击“安装PR插件.bat”选择目录重试。")
+        log("  主程序继续安装；稍后可在软件的工具菜单或用 install_pr_bridge.ps1 重试。")
         return False
 
 
@@ -721,13 +720,13 @@ def ensure_shortcut():
             ["powershell", "-NoProfile", "-Command",
              "[Environment]::GetFolderPath('Desktop')"], text=True).strip()
     except Exception:  # noqa: BLE001
-        log("  拿不到桌面路径，跳过（可以直接双击 启动SmartCut.bat）。")
+        log("  拿不到桌面路径，跳过（可以用 .venv\\Scripts\\pythonw.exe app_main.py 启动）。")
         return True
 
     lnk = os.path.join(desktop, PRODUCT_NAME + ".lnk")
     packaged = sys.executable if FROZEN_APP else ""
-    target = packaged or (STARTER if os.path.isfile(STARTER) else VENV_PYW)
-    arguments = "" if target in (packaged, STARTER) else os.path.join(BASE, "app_main.py")
+    target = packaged or VENV_PYW
+    arguments = "" if packaged else os.path.join(BASE, "app_main.py")
     icon_file = os.path.join(BASE, "assets", "icon.ico")
     icon = icon_file if os.path.isfile(icon_file) else (packaged or VENV_PYW)
 
@@ -749,7 +748,7 @@ def ensure_shortcut():
     if r.returncode == 0 and os.path.isfile(lnk):
         log("  已创建：%s" % lnk)
     else:
-        log("  创建失败，以后直接双击 启动SmartCut.bat 也行。")
+        log("  创建失败，以后用 .venv\\Scripts\\pythonw.exe app_main.py 启动也行。")
     return True
 
 
@@ -887,7 +886,7 @@ def main():
         log("  注意：PR 插件未自动装好，不影响主程序；可在工具菜单中重试。")
     log("  以后两种打开方式：")
     log("    · 双击桌面「%s」" % PRODUCT_NAME)
-    log("    · 双击本文件夹里的 启动SmartCut.bat")
+    log("    · 在本文件夹运行 .venv\\Scripts\\pythonw.exe app_main.py")
     log()
     if not no_launch:
         launch()

@@ -24,6 +24,8 @@
 
 ## 2. GitHub 发布范围（已确定）
 
+> 2026-11-30 起改为发布 C# 版安装包（`SmartCut-Setup-<版本>.exe`，在 GitHub Actions 里构建，随附 SBOM 和 SHA256SUMS），Python 版的 ZIP 发行脚本已删除，见 [C# 版说明](dotnet/README.md)。本节和第 4 节是 1.1.6 Python 版发行时的记录。
+
 - 默认 Release 发布 source-bootstrap ZIP，目标体验是“下载 ZIP → 解压 → 双击安装并启动 → 自动安装依赖与 PR 插件 → 启动软件”。
 - 默认 ZIP 不直接分发 EXE、`_internal`、FFmpeg/llama 二进制、Python 运行时、虚拟环境或模型权重。
 - 源码仓库排除模型、素材、日志、私人配置、API Key、构建缓存、EXE 和个人工作目录。

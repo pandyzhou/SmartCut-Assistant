@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""模型剪辑师的入口、冻结路径与发布清单回归测试。"""
+"""模型剪辑师的入口与冻结路径回归测试。"""
 from __future__ import annotations
 
 import ast
@@ -119,31 +119,6 @@ class FrozenHomeTests(unittest.TestCase):
                     encoding="utf-8", errors="replace", timeout=30)
                 self.assertEqual(0, result.returncode, result.stdout + result.stderr)
                 self.assertIn("portable-ui-paths-ok", result.stdout)
-
-
-class PackagingManifestTests(unittest.TestCase):
-    def test_build_script_and_spec_include_model_editor(self):
-        _path, build_tree = _tree(os.path.join("build_tools", "build_app.py"))
-        build_literals = {node.value for node in ast.walk(build_tree)
-                          if isinstance(node, ast.Constant)
-                          and isinstance(node.value, str)}
-        self.assertIn("model_editor", build_literals)
-
-        _path, spec_tree = _tree(os.path.join("build_tools", "智能剪辑助手.spec"))
-        spec_literals = {node.value for node in ast.walk(spec_tree)
-                         if isinstance(node, ast.Constant)
-                         and isinstance(node.value, str)}
-        self.assertIn("model_editor", spec_literals)
-
-    def test_release_staleness_check_covers_new_editing_chain(self):
-        _path, tree = _tree("make_release.py")
-        literals = {node.value for node in ast.walk(tree)
-                    if isinstance(node, ast.Constant)
-                    and isinstance(node.value, str)}
-        for filename in (
-                "model_editor.py", "autoedit.py", "ui_autoedit.py",
-                "autoedit_qt.py", "ui_main_v2.py", "llm_bridge.py"):
-            self.assertIn(filename, literals)
 
 
 if __name__ == "__main__":

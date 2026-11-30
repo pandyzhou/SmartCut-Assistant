@@ -16,32 +16,11 @@ SmartCut 是面向长视频、录播和游戏实况的 Windows 智能剪辑工�
 
 ## Windows 快速开始
 
-推荐 Python 3.12、Windows 10/11 64 位。
-默认 GitHub Release 提供“源码 + 自动安装器”ZIP，不直接携带 EXE、`_internal`、虚拟环境、FFmpeg 或模型。这样既能让接收者解压后安装使用，也避免把未经完整再分发审计的 Qt/FFmpeg 等二进制混入公开包。
+从 GitHub Release 下载 `SmartCut-Setup-<版本>.exe` 安装即可：装到当前用户目录，不需要管理员权限，也不需要 Python。FFmpeg、语音识别模型和本地大模型在第一次用到时下载并校验。Premiere 面板可以在程序里点“安装 PR 插件”自动安装。
 
-1. 下载 Release ZIP 并完整解压。
-2. 双击 `安装并启动.bat`。脚本会自动准备 Python、依赖、FFmpeg、当前语音模型、当前本地语言模型和 Premiere 插件，随后启动软件。没有 winget 时会从 Python 官网下载官方安装器并验证数字签名，不需要用户手动补 Python。首次安装需要联网，耗时取决于网络和所选模型。
-3. 需要选择安装目录时，双击 `安装到指定目录.bat`。
+从源码运行（开发者）：在项目根目录执行 `python installer.py`，它会准备 Python 3.12 环境、依赖、FFmpeg、当前语音模型、当前本地语言模型和 Premiere 插件，随后启动软件；`python installer.py --check` 只做环境体检。
 
-也可以在 PowerShell 执行：
-
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\setup_windows.ps1
-   ```
-
-新安装默认使用高准确率 `large-v3` 语音模型和 8B 本地语言模型；两类模型各自跟随软件设置，并且本地语言模型始终只安装用户选择的一套。`-Check` 仅检查环境，不执行安装。
-
-安装 Premiere 插件：
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\setup_windows.ps1 -InstallPremierePlugin
-```
-
-只做环境体检：
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\setup_windows.ps1 -Check
-```
+新安装默认使用高准确率 `large-v3` 语音模型和 8B 本地语言模型；两类模型各自跟随软件设置，并且本地语言模型始终只安装用户选择的一套。
 
 更详细的说明见 [安装指南](docs/安装指南.md)。
 
@@ -78,7 +57,7 @@ powershell -ExecutionPolicy Bypass -File .\setup_windows.ps1 -Check
 .\.venv\Scripts\python.exe -m unittest discover -q
 ```
 
-部分完整链路测试需要 FFmpeg、模型文件、Premiere 或真实素材。发布前请按 [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) 检查。默认 source-bootstrap ZIP 必须提供项目 `LICENSE`、锁定依赖、SBOM、安装说明和隐私扫描；如果发布 EXE、`_internal`、运行时、FFmpeg 或模型等离线二进制，还必须让 `LICENSES/manifest.json` 对实际载荷达到 `complete=true`。可运行 `python build_tools/generate_compliance.py` 收集当前环境中的真实材料；任何未核实项都必须继续保持未完成。
+部分完整链路测试需要 FFmpeg、模型文件、Premiere 或真实素材。C# 版的编译、测试和安装包都只在 GitHub Actions 里构建，见 [C# 版说明](dotnet/README.md)；发布前请按 [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) 检查。
 
 公开仓库和发行包只携带 `kb/01_*.txt` 至 `kb/10_*.txt` 的项目基础词库。本机从第三方模组 JAR 生成的大型词库可能包含私人路径且没有完整再分发授权，已默认排除；用户可从自己合法持有的模组目录本地生成。
 

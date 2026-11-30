@@ -196,14 +196,6 @@ class RemoteContractTests(unittest.TestCase):
             self.assertTrue(proofread.Server(task="paragraph").api.enabled)
             self.assertTrue(LLM(base_dir=os.getcwd()).api.enabled)
 
-    def test_judge_json_array_is_preserved_for_existing_parser(self):
-        import judge
-        client = self.client("director")
-        user = judge.PROMPT.format(goal="做机器", n=1, lines="1. (2.0秒) 接通电源")
-        with mock.patch.object(client, "_send", return_value=
-                               '[{"i":1,"keep":true,"rule":"4","why":"主要操作"}]'):
-            self.assertIsInstance(json.loads(client.chat(judge.SYS, user)), list)
-
     def test_endpoint_and_failure_detail_redact_all_configured_credentials(self):
         client = self.client(base_url="https://url-user:url-password@host.test/v4?key=query-secret",
                              headers={"X-Private": "header-secret"})

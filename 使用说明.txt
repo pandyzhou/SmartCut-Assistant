@@ -12,8 +12,8 @@
 
   注意：
   · 第一次打开要 5~15 秒（加载模型和索引），会先看到一个启动画面
-  · 如果双击没反应，运行同目录的「启动（排错用）.bat」，
-    它会把错误信息留在窗口里，方便看出缺什么
+  · 如果双击没反应，看安装目录 logs 里的日志，
+    或在安装目录运行 python installer.py --check 体检
 
   关于版本：菜单 帮助 → 关于 智能剪辑助手
 ================================================================
@@ -44,7 +44,7 @@
 | 语音识别 turbo（可选） | models\large-v3-turbo-full\ | 约 1.5 GB | 快、略糙 | 同上（自动下载） |
 | 本地大模型 Qwen3-4B（快速档） | models\llm\Qwen3-4B-…gguf | 2.33 GB | 语义/剧本变慢 | 菜单 工具 → 本地模型… → 点「下载」 |
 | 本地大模型 Qwen3-8B（精细档） | models\llm\Qwen3-8B-Q4_K_M.gguf | 4.68 GB | 同上 | 同上 |
-| 模型推理器 llama.cpp | bin\llama\ | 约 798 MB | 语义/剧本/导演全失效 | 双击「安装到指定目录.bat」重装（默认带） |
+| 模型推理器 llama.cpp | bin\llama\ | 约 798 MB | 语义/剧本/导演全失效 | 重新运行安装程序（默认带） |
 | FFmpeg | bin\ffmpeg.exe、bin\ffprobe.exe | 约 100 MB | 不能剪、不能抽音轨 | 重装时默认带 |
 | Python 运行环境 | .venv\ | 约 3 GB | 程序起不来 | 重装时自动建 |
 | BGM 曲库（可选） | 自选 mp3 文件夹 | 自定 | 只是没背景音乐 | 菜单 工具 → 设置… → BGM 曲库「选择…」 |
@@ -58,20 +58,19 @@
 
 三、安装
 --------------------------------------------------------
-【图形】双击「安装到指定目录.bat」→ 选目录 → 开始安装 → 等它装完。
-【命令行】安装器.py 参数：
+【安装包】运行 Release 里的 SmartCut-Setup-<版本>.exe，装到当前用户目录，
+          不需要管理员权限；FFmpeg 和模型第一次用到时自动下载。
+【源码】在程序目录运行 python installer.py，参数：
 
-    --dir <目录>     安装到哪（默认同目录下新建）
-    --silent         不弹界面
-    --no-bin         不复制 ffmpeg
-    --no-llama       不复制 bin\llama（省 800 MB，但索引会缺语义分/剧本，不建议）
-    --no-model       不预先下载语音模型
-    --no-shortcut    不建桌面快捷方式
-    --force          目标目录已有东西也强制覆盖
-    --launch         装完直接启动
+    --no-launch            装完不启动
+    --no-model             不预先下载语音模型
+    --no-llm               不下载本地语言模型
+    --no-premiere-plugin   不装 Premiere 插件
+    --no-shortcut          不建桌面快捷方式
+    --check                只体检，不做任何改动
 
-安装器默认会复制：程序本体、bin（ffmpeg + llama）、conf 干净配置、
-venv（环境已建好就直接用）；models 里有模型就一起带过去。
+它会建 .venv、装依赖、下 ffmpeg 和模型、装 PR 插件、建桌面快捷方式；
+中途失败再运行一次，会从没做完的那步继续。
 
 绿色版：整个安装目录可以整体拷到别的盘/别的机器（同系统、同显卡驱动前提下）。
 卸载：删掉安装目录即可（不写注册表、不写 AppData）。
@@ -92,7 +91,7 @@ venv（环境已建好就直接用）；models 里有模型就一起带过去。
       bgm.py                 背景音乐（挑段/响度拉齐/循环/混音）
       subtitles.py           字幕（成片时间轴重排、srt/ass）
       proofread.py           本地模型服务的启动/端口管理、字幕纠错
-      judge.py / relevance.py / cutvalue.py / review.py   实验模块（默认没接）
+      cutvalue.py            实验模块（默认没接）
       selftest_cut.py        功能自测（一条命令）
       conf\                  配置（settings.json、bgm.json、subtitle_style.json…）
       bin\                   ffmpeg、llama
@@ -271,8 +270,7 @@ BGM 细节（段长、循环淡化、闪避开关）在 conf\bgm.json。
 
 十三、备份、恢复、迁移
 --------------------------------------------------------
-· 版本快照：每次改完代码运行 dev_finish.py 会存一份到 ..\_版本备份\vNNN_…
-  恢复：python version.py restore vNNN
+· 版本快照：用 git 提交保留可恢复的版本。
 · 迁移：整目录拷贝即可（绿色版）；换机器后第一次分析会自动下载/校验模型。
 · 卸载：删掉安装目录即可；桌面快捷方式手动删。
 
