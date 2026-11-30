@@ -86,7 +86,7 @@ public sealed class SettingsWindow : Window
 
         var form = new StackPanel { Spacing = 2, Margin = new Thickness(20, 12) };
         form.Children.Add(Ui.Heading("智能剪辑模型"));
-        form.Children.Add(Ui.Hint("和 Python 版共用这份设置。C# 规则流水线现在还不调用大模型，这里先保存，后续阶段接入。"));
+        form.Children.Add(Ui.Hint("和 Python 版共用这份设置。选了 AI API，初剪就交给它；选“本地模型”时用“本地模型档位”里下载的模型，没下载就按规则剪。"));
         form.Children.Add(Ui.Row("提供方", _provider));
         form.Children.Add(Ui.Row("接口地址", _baseUrl));
         form.Children.Add(Ui.Row("API Key", keyRow));

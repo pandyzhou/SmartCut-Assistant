@@ -203,11 +203,19 @@ public static class PyJson
     public static string DumpsUnicode(object? value)
     {
         var sb = new StringBuilder();
-        WriteUnicode(sb, value);
+        WriteUnicode(sb, value, ", ", ": ");
         return sb.ToString();
     }
 
-    private static void WriteUnicode(StringBuilder sb, object? value)
+    /// <summary><c>json.dumps(value, ensure_ascii=False, separators=(",", ":"))</c>, keys in insertion order.</summary>
+    public static string DumpsCompact(object? value)
+    {
+        var sb = new StringBuilder();
+        WriteUnicode(sb, value, ",", ":");
+        return sb.ToString();
+    }
+
+    private static void WriteUnicode(StringBuilder sb, object? value, string itemSeparator, string keySeparator)
     {
         switch (value)
         {
@@ -216,11 +224,11 @@ public static class PyJson
                 bool firstKey = true;
                 foreach (var (key, item) in map)
                 {
-                    sb.Append(firstKey ? "" : ", ");
+                    sb.Append(firstKey ? "" : itemSeparator);
                     firstKey = false;
                     WriteUnicodeString(sb, key);
-                    sb.Append(": ");
-                    WriteUnicode(sb, item);
+                    sb.Append(keySeparator);
+                    WriteUnicode(sb, item, itemSeparator, keySeparator);
                 }
                 sb.Append('}');
                 return;
@@ -232,9 +240,9 @@ public static class PyJson
                 bool firstItem = true;
                 foreach (object? item in items)
                 {
-                    sb.Append(firstItem ? "" : ", ");
+                    sb.Append(firstItem ? "" : itemSeparator);
                     firstItem = false;
-                    WriteUnicode(sb, item);
+                    WriteUnicode(sb, item, itemSeparator, keySeparator);
                 }
                 sb.Append(']');
                 return;

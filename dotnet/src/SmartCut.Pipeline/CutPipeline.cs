@@ -42,8 +42,18 @@ public sealed record CutOptions
 
     public string? Ffmpeg { get; init; }
 
-    /// <summary>Written into a new index as ai_backend_signature (index.py's backend_signature()).</summary>
-    public string BackendSignature { get; init; } = "local";
+    /// <summary>
+    /// llm_gateway.backend_signature() of the model settings: written into a new index as
+    /// ai_backend_signature and required of a reused one (index_freshness). Null: computed from
+    /// conf\settings.json and the SMARTCUT_AI_* variables.
+    /// </summary>
+    public string? BackendSignature { get; init; }
+
+    /// <summary>Who makes the first cut: the model when available (default), always the rules, or always the model.</summary>
+    public EditorChoice Editor { get; init; } = EditorChoice.Auto;
+
+    /// <summary>A ready model for the model editor (tests); null: the API or local model the settings choose.</summary>
+    public SmartCut.Llm.IChatModel? ChatModel { get; init; }
 
     public bool ForceReindex { get; init; }
 
@@ -73,9 +83,10 @@ public sealed record EditOutcome(
 public sealed record RenderOutcome(string Video, double Minutes, string? Subtitles, int SubtitleCount, string Report, IReadOnlyDictionary<string, string> Stems);
 
 /// <summary>
-/// The C# workflow without a language model: analyse (or reuse a fresh index), the rule
-/// editor, boundary refinement, cut-point finalisation, then render and subtitles. Every
-/// stage writes the same content-addressed plan artifacts as autopilot (index\plans\).
+/// The C# workflow: analyse (or reuse a fresh index), the first cut (the model editor when a
+/// model is configured, else the rule editor), boundary refinement, cut-point finalisation,
+/// then render and subtitles. Every stage writes the same content-addressed plan artifacts
+/// as autopilot (index\plans\).
 /// </summary>
 public sealed class CutPipeline(
     CutOptions options,
@@ -87,6 +98,11 @@ public sealed class CutPipeline(
     private readonly List<(string, double)> _stages = [];
     private readonly AppSettings _settings = AppSettings.Load(options.Home);
     private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private readonly Lazy<SmartCut.Llm.ApiSettings> _api = new(() => SmartCut.Llm.ApiSettings.Load(options.Home));
+    private string _engine = "SmartCut C# 规则流水线（不使用大模型）";
+
+    /// <summary>The backend signature the index must carry: the option, else that of the model settings.</summary>
+    public string BackendSignature => options.BackendSignature is { Length: > 0 } given ? given : _api.Value.BackendSignature();
 
     public string Source { get; } = Path.GetFullPath(options.Source);
 
@@ -185,33 +201,64 @@ public sealed class CutPipeline(
         {
             renderConf["mix_tracks"] = mixTracks;
         }
-        Log($"③ 剪辑师：{EditConfig.ModeLabel(mode)} / 保留 {Py.FormatFixed(keepRatio * 100.0, 0)}% 规则初剪（保留全部台词，删掉无对白长段）");
-        List<Interval> semantic = CutSteps.RuleEditorSpans(data, keepRatio, AddLog);
-        if (semantic.Count == 0)
+        List<int> selected = data.SelectedTracks(Tracks, () => AllTracks(ffmpeg));
+        object? schema = data["schema"];
+        var evidence = new Dictionary<string, object?>
         {
-            throw new InvalidOperationException("规则剪辑没有留下任何片段（素材时长为 0？）");
+            ["index_schema"] = PyObj.Truthy(schema) ? schema : new Dictionary<string, object?>(),
+        };
+        List<Interval> semantic;
+        SmartCut.Llm.IChatModel? model = options.Editor == EditorChoice.Rule ? null : options.ChatModel;
+        bool ownsModel = false;
+        if (model is null && options.Editor != EditorChoice.Rule && data.Segments().Any(s => s.End > s.Start))
+        {
+            model = ModelEditStage.Open(options.Home, options.Editor, _api.Value, Log);
+            ownsModel = model is not null;
+        }
+        else if (model is null && options.Editor == EditorChoice.Model)
+        {
+            throw new InvalidOperationException("索引里没有逐句台词，模型剪辑师无从判断（先跑分析）");
+        }
+        if (model is not null)
+        {
+            try
+            {
+                (semantic, evidence["model_editor"]) = ModelEditStage.Run(
+                    data, indexDir, Source, ffmpeg, model, level, keepRatio, selected, BackendSignature, Log, cancel);
+            }
+            finally
+            {
+                if (ownsModel)
+                {
+                    (model as IDisposable)?.Dispose();
+                }
+            }
+            _engine = $"SmartCut C# 流水线 + 模型剪辑（{model.Describe}）";
+        }
+        else
+        {
+            Log($"③ 剪辑师：{EditConfig.ModeLabel(mode)} / 保留 {Py.FormatFixed(keepRatio * 100.0, 0)}% 规则初剪（保留全部台词，删掉无对白长段）");
+            semantic = CutSteps.RuleEditorSpans(data, keepRatio, AddLog);
+            if (semantic.Count == 0)
+            {
+                throw new InvalidOperationException("规则剪辑没有留下任何片段（素材时长为 0？）");
+            }
+            evidence["editor"] = new Dictionary<string, object?>
+            {
+                ["candidate_count"] = (long)semantic.Count,
+                ["rule"] = "keep_speech_drop_no_dialogue",
+                ["no_dialogue_gap_seconds"] = CutStrength.NoDialogueGapSeconds(keepRatio),
+            };
         }
         Log("   计划：计算素材 SHA-256（首次较慢，后续复用）…");
         Dictionary<string, object?> source = EditPlan.SourceFingerprint(Source, Path.Combine(indexDir, "plans"));
-        object? schema = data["schema"];
         Dictionary<string, object?> plan = EditPlan.Build(
-            source, mode, level, conf, semanticSpans: semantic, versions: CutSteps.Versions(),
-            evidence: new Dictionary<string, object?>
-            {
-                ["index_schema"] = PyObj.Truthy(schema) ? schema : new Dictionary<string, object?>(),
-                ["editor"] = new Dictionary<string, object?>
-                {
-                    ["candidate_count"] = (long)semantic.Count,
-                    ["rule"] = "keep_speech_drop_no_dialogue",
-                    ["no_dialogue_gap_seconds"] = CutStrength.NoDialogueGapSeconds(keepRatio),
-                },
-            });
+            source, mode, level, conf, semanticSpans: semantic, versions: CutSteps.Versions(), evidence: evidence);
         string taskId = options.TaskId ?? $"DOTNET-{Guid.NewGuid():N}"[..23];
         EditPlan.WriteArtifact(indexDir, "editor", plan, taskId);
-        Done("初剪", stage);
+        Done(model is not null ? "初剪（模型）" : "初剪", stage);
         cancel.ThrowIfCancellationRequested();
 
-        List<int> selected = data.SelectedTracks(Tracks, () => AllTracks(ffmpeg));
         using AudioEvidence? audio = selected.Count > 0 ? new AudioEvidence(Source, selected, ffmpeg, cancel: cancel) : null;
 
         stage = Stopwatch.StartNew();
@@ -322,7 +369,7 @@ public sealed class CutPipeline(
         bool rebuild = options.ForceReindex || !File.Exists(indexJson);
         if (!rebuild)
         {
-            Freshness fresh = IndexFreshness.Check(indexJson, Source, options.Home);
+            Freshness fresh = IndexFreshness.Check(indexJson, Source, options.Home, BackendSignature);
             rebuild = !fresh.Reusable;
             if (rebuild)
             {
@@ -342,7 +389,7 @@ public sealed class CutPipeline(
         ISpeechRecognizer engine = recognizer();
         try
         {
-            Analyzer.Run(new AnalyzeOptions(Source, indexDir, options.Home, BackendSignature: options.BackendSignature, Ffmpeg: ffmpeg), engine, Log, cancel);
+            Analyzer.Run(new AnalyzeOptions(Source, indexDir, options.Home, BackendSignature: BackendSignature, Ffmpeg: ffmpeg), engine, Log, cancel);
         }
         finally
         {
@@ -383,7 +430,7 @@ public sealed class CutPipeline(
         var render = (Dictionary<string, object?>)edit.Conf["render"]!;
         var sb = new StringBuilder();
         sb.Append($"# 自动任务报告：{Stem}\n\n");
-        sb.Append("- 引擎：SmartCut C# 规则流水线（不使用大模型）\n");
+        sb.Append($"- 引擎：{_engine}\n");
         sb.Append($"- 原片：{Py.FormatFixed(duration / 60.0, 1)} 分钟\n");
         sb.Append($"- 成片：{Py.FormatFixed(result.Minutes, 1)} 分钟（保留 {Py.FormatFixed(result.Minutes * 60.0 / Math.Max(1.0, duration) * 100.0, 0)}%）\n");
         sb.Append($"- 剪辑模式：{EditConfig.ModeLabel(edit.Mode)}（{edit.Mode}），保留比例 {Py.FormatFixed(edit.KeepRatio * 100.0, 0)}%\n");

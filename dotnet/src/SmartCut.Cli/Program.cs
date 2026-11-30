@@ -27,11 +27,15 @@ const string Usage = """
       ffmpeg     检查 FFmpeg，缺了就下载固定版本并校验：smartcut ffmpeg [--home 目录]
       analyze    分析素材、写出索引（替代 index.py）：smartcut analyze 文件 --out 索引目录
                  [--home 目录] [--step 2] [--backend-signature 签名]
-      cut        规则剪辑并出片（不用大模型）：smartcut cut 文件
-                 分析（索引还新鲜就复用）→ 保留全部台词、删掉无对白长段 → 停顿裁剪和收边 → 成片 + 字幕
+      cut        剪辑并出片：smartcut cut 文件
+                 分析（索引还新鲜就复用）→ 初剪 → 停顿裁剪和收边 → 成片 + 字幕
+                 初剪默认交给设置里的大模型（AI API，或已下载的本地模型），都没有就用规则
+                 （保留全部台词、删掉无对白长段）；--editor rule 总用规则，--editor model 必须用模型
                  [--home 目录] [--out 输出目录] [--index 索引目录] [--keep 75] [--mode gameplay|general]
                  [--tracks 1,2]（音轨从 1 数） [--reindex] [--no-render] [--xml]（另存 FCP7 XML 时间轴）
-                 [--backend-signature 签名]
+                 [--editor auto|rule|model] [--backend-signature 签名]
+      llm        本地大模型的运行库：smartcut llm setup [--home 目录]
+                 下载并校验 llama.cpp（b12559，有 N 卡时带 CUDA 版）到 bin\llama\
 
     桥的完整智能剪辑默认交给 Python；设环境变量 SMARTCUT_SMART_EDIT=dotnet（或 bridge 加 --dotnet-edit）
     就改用 C# 规则流水线。
@@ -61,6 +65,8 @@ switch (args[0])
         return await RunAnalyze(args[1..]);
     case "cut":
         return RunCut(args[1..]);
+    case "llm":
+        return await RunLlm(args[1..]);
     default:
         Console.Error.WriteLine($"未知命令：{args[0]}");
         Console.Error.WriteLine(Usage);
@@ -318,7 +324,8 @@ static int RunCut(string[] options)
     bool reindex = false;
     bool render = true;
     bool xml = false;
-    string signature = "local";
+    string? signature = null;
+    EditorChoice editor = EditorChoice.Auto;
     for (int i = 0; i < rest.Count; i++)
     {
         string option = rest[i];
@@ -359,6 +366,15 @@ static int RunCut(string[] options)
                 case "--backend-signature":
                     signature = Next();
                     break;
+                case "--editor":
+                    editor = Next() switch
+                    {
+                        "auto" => EditorChoice.Auto,
+                        "rule" => EditorChoice.Rule,
+                        "model" => EditorChoice.Model,
+                        string other => throw new ArgumentException($"--editor 只能是 auto、rule 或 model：{other}"),
+                    };
+                    break;
                 default:
                     if (source is null && !option.StartsWith("--", StringComparison.Ordinal))
                     {
@@ -377,7 +393,7 @@ static int RunCut(string[] options)
     }
     if (source is null)
     {
-        Console.Error.WriteLine("用法：smartcut cut 文件 [--home 目录] [--out 输出目录] [--index 索引目录] [--keep 75] [--mode gameplay|general] [--tracks 1,2] [--reindex] [--no-render] [--xml]");
+        Console.Error.WriteLine("用法：smartcut cut 文件 [--home 目录] [--out 输出目录] [--index 索引目录] [--keep 75] [--mode gameplay|general] [--tracks 1,2] [--reindex] [--no-render] [--xml] [--editor auto|rule|model]");
         return 2;
     }
     if (!File.Exists(source))
@@ -397,6 +413,7 @@ static int RunCut(string[] options)
         Tracks = tracks,
         ForceReindex = reindex,
         BackendSignature = signature,
+        Editor = editor,
     }, () => Recognizer(home, Console.WriteLine), Console.WriteLine, fraction =>
     {
         int percent = (int)(fraction * 100);
@@ -427,9 +444,37 @@ static int RunCut(string[] options)
         return 0;
     }
     catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException or IOException or MediaException
-                                   or UnauthorizedAccessException or ArgumentException)
+                                   or UnauthorizedAccessException or ArgumentException or SmartCut.Llm.ApiRequestException)
     {
         Console.Error.WriteLine(ex.Message);
         return 1;
     }
+}
+
+static async Task<int> RunLlm(string[] options)
+{
+    string home = Path.GetFullPath(HomeFrom(options, out List<string> rest));
+    if (rest.Count != 1 || rest[0] != "setup")
+    {
+        Console.Error.WriteLine("用法：smartcut llm setup [--home 目录]");
+        return 2;
+    }
+    long lastMb = -1;
+    var progress = new Progress<(string File, long Done, long Total)>(p =>
+    {
+        long mb = p.Done / (50 * 1048576);
+        if (mb != lastMb)
+        {
+            lastMb = mb;
+            Console.WriteLine($"  {p.File}：{p.Done / 1048576} / {Math.Max(1, p.Total / 1048576)} MB");
+        }
+    });
+    bool ok = await SmartCut.Llm.LlamaRuntime.EnsureAsync(home, Console.WriteLine, progress);
+    Console.WriteLine(ok ? "llama-server 已就绪：" + SmartCut.Llm.LlamaRuntime.ServerExe(home) : "llama.cpp 运行库没装好");
+    string? missing = SmartCut.Llm.LlamaServer.Unavailable(home);
+    if (ok && missing is not null)
+    {
+        Console.WriteLine(missing + "（在 SmartCutApp 的 设置 → 本地模型档位 里下载）");
+    }
+    return ok ? 0 : 1;
 }

@@ -4,12 +4,14 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using SmartCut.Core;
 using SmartCut.Core.Llm;
+using SmartCut.Llm;
 
 namespace SmartCut.App;
 
 /// <summary>
 /// cards_ui.ModelDialog: the local model tiers — downloaded or not, which one is in use —
-/// with download (resumable), use and delete, and a recommendation from the graphics card.
+/// with download (resumable), use and delete, and a recommendation from the graphics card;
+/// plus the llama.cpp runtime (setup_llm) the local model runs in.
 /// </summary>
 public sealed class ModelWindow : Window
 {
@@ -23,6 +25,9 @@ public sealed class ModelWindow : Window
     private readonly Button _delete = new() { Content = "删除" };
     private readonly ProgressBar _progress = new() { Minimum = 0, Maximum = 1, Height = 6 };
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _runtime = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Button _runtimeButton = new() { Content = "下载运行库" };
+    private readonly bool _hasGpu;
     private readonly string _gpuLine;
     private readonly ModelTier _recommended;
     private CancellationTokenSource? _running;
@@ -39,6 +44,7 @@ public sealed class ModelWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
 
         GpuInfo? gpu = GpuInfo.Detect();
+        _hasGpu = gpu is not null;
         _recommended = GpuInfo.Recommend(gpu);
         _gpuLine = gpu is null
             ? $"没读到 NVIDIA 显卡信息，建议先用{_recommended.Name}（也能用 CPU 跑，只是慢）。"
@@ -46,6 +52,8 @@ public sealed class ModelWindow : Window
 
         Content = Build();
         Refresh(selectTier: null);
+        RefreshRuntime();
+        _runtimeButton.Click += async (_, _) => await RuntimeAsync();
 
         _download.Click += async (_, _) => await DownloadAsync();
         _stop.Click += (_, _) => _running?.Cancel();
@@ -68,6 +76,11 @@ public sealed class ModelWindow : Window
 
         var top = new StackPanel { Spacing = 4 };
         top.Children.Add(Ui.Hint(_gpuLine + "\n这些模型都在本机跑，不联网、不上传素材。档位越高判断越准，但占显存和硬盘。只需要一个，所有本地岗位统一使用。"));
+        var runtimeRow = new DockPanel { Margin = new Thickness(0, 4, 0, 0) };
+        DockPanel.SetDock(_runtimeButton, Dock.Right);
+        runtimeRow.Children.Add(_runtimeButton);
+        runtimeRow.Children.Add(_runtime);
+        top.Children.Add(runtimeRow);
 
         var bottom = new StackPanel { Spacing = 4 };
         bottom.Children.Add(_progress);
@@ -188,8 +201,55 @@ public sealed class ModelWindow : Window
         }
     }
 
+    private void RefreshRuntime()
+    {
+        bool installed = LlamaRuntime.Installed(_home);
+        long mb = LlamaRuntime.Needed(_hasGpu).Sum(a => a.Size) / 1048576;
+        _runtime.Text = installed
+            ? $"llama.cpp 运行库（{LlamaRuntime.Tag}）：已安装，模型剪辑会用它在本机跑所选档位。"
+            : $"llama.cpp 运行库（{LlamaRuntime.Tag}）：未安装。本地模型要靠它运行，约 {mb} MB{(_hasGpu ? "（含 CUDA 版）" : "（仅 CPU 版）")}。";
+        _runtimeButton.IsVisible = !installed;
+    }
+
+    private async Task RuntimeAsync()
+    {
+        _running = new CancellationTokenSource();
+        SetBusy(true);
+        _status.Text = "正在下载 llama.cpp 运行库…";
+        var progress = new Progress<(string File, long Done, long Total)>(p =>
+        {
+            if (p.Total > 0)
+            {
+                _progress.Value = p.Done / (double)p.Total;
+                _status.Text = $"{p.File}：{p.Done / 1048576} MB / {p.Total / 1048576} MB";
+            }
+        });
+        var lines = new List<string>();
+        try
+        {
+            bool ok = await Task.Run(() => LlamaRuntime.EnsureAsync(_home, lines.Add, progress, cuda: _hasGpu, cancel: _running.Token));
+            _status.Text = ok ? "运行库已就绪" : "运行库没装好：" + (lines.LastOrDefault() ?? "");
+        }
+        catch (OperationCanceledException)
+        {
+            _status.Text = "已停止下载运行库";
+        }
+        catch (Exception ex)
+        {
+            _status.Text = "运行库下载失败：" + (ex.Message.Length > 160 ? ex.Message[..160] : ex.Message);
+        }
+        finally
+        {
+            _running.Dispose();
+            _running = null;
+            SetBusy(false);
+            RefreshRuntime();
+        }
+    }
+
     private void SetBusy(bool busy)
     {
+        _runtimeButton.IsEnabled = !busy;
         _download.IsEnabled = !busy;
         _use.IsEnabled = !busy;
         _delete.IsEnabled = !busy;

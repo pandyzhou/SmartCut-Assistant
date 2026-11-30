@@ -5,6 +5,7 @@
     <Project Path="src/SmartCut.Media/SmartCut.Media.csproj" />
     <Project Path="src/SmartCut.Analyze/SmartCut.Analyze.csproj" />
     <Project Path="src/SmartCut.Asr/SmartCut.Asr.csproj" />
+    <Project Path="src/SmartCut.Llm/SmartCut.Llm.csproj" />
     <Project Path="src/SmartCut.Pipeline/SmartCut.Pipeline.csproj" />
     <Project Path="src/SmartCut.Cli/SmartCut.Cli.csproj" />
     <Project Path="src/SmartCut.App/SmartCut.App.csproj" />

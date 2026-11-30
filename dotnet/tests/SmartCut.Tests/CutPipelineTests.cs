@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using SmartCut.Core;
+using SmartCut.Llm;
 using SmartCut.Media;
 using SmartCut.Pipeline;
 
@@ -125,6 +127,71 @@ public class CutPipelineTests
         {
             Assert.True(row.GetProperty("seed").GetBoolean() && row.GetProperty("sha").GetBoolean(), $"Python 不认 C# 计划的哈希：{row}");
         }
+    }
+
+    /// <summary>Deletes every no-speech (G) event it may write, and remembers the questions.</summary>
+    private sealed class DropGaps : IChatModel
+    {
+        public List<string> Questions { get; } = [];
+
+        public string Describe => "测试模型";
+
+        public string ReviewedBy => "test-model";
+
+        public string Chat(string system, string user, int maxTokens = 400, double temperature = 0.3, CancellationToken cancel = default)
+        {
+            Questions.Add(user);
+            string writable = Regex.Match(user, "只允许这些 ID：([^】]*)】").Groups[1].Value;
+            var gaps = writable.Split(',').Where(id => id.StartsWith('G')).ToList();
+            return JsonSerializer.Serialize(new Dictionary<string, object> { ["delete_events"] = gaps, ["delete_ranges"] = Array.Empty<string>(), ["reason"] = "删掉空场" });
+        }
+    }
+
+    [Fact]
+    public void ModelEditorMakesTheFirstCut()
+    {
+        if (!Ready(out string ffmpeg, out string repo, out _))
+        {
+            return;
+        }
+        using var folder = new TempFolder();
+        string source = Path.Combine(folder.Path, "model.mkv");
+        File.Copy(Path.Combine(GoldenData.Dir, "media", "obs.mkv"), source);
+        string index = Path.Combine(folder.Path, "索引");
+        var model = new DropGaps();
+        var log = new List<string>();
+        var options = new CutOptions
+        {
+            Source = source, Home = repo, OutputDir = Path.Combine(folder.Path, "导出"), IndexDir = index, Ffmpeg = ffmpeg,
+            KeepRatio = 0.6, ChatModel = model,
+        };
+        EditOutcome edit = new CutPipeline(options, Partial, log.Add).Edit();
+        string logs = string.Join("\n", log);
+        Assert.NotEmpty(model.Questions);
+        Assert.All(model.Questions, q => Assert.Contains("全片目标约保留 60%", q));
+        Assert.Contains("③ 剪辑师（模型）", logs);
+        Assert.Contains("模型理由：第1批：删掉空场", logs);
+        var evidence = (Dictionary<string, object?>)edit.Plan["evidence"]!;
+        var editor = (Dictionary<string, object?>)evidence["model_editor"]!;
+        Assert.Equal("test-model", editor["reviewed_by"]);
+        Assert.Equal("local", editor["backend_signature"]);
+        Assert.False(evidence.ContainsKey("editor"));
+        double kept = edit.SemanticSpans.Sum(s => s.End - s.Start);
+        Assert.True(kept < edit.Index.Duration - 5.0, $"模型删掉的空场应体现在初剪里（保留 {kept} 秒）\n{logs}");
+        Assert.True(edit.Spans.Count > 0, logs);
+
+        // Rules asked for: the model is not consulted.
+        model.Questions.Clear();
+        log.Clear();
+        new CutPipeline(options with { Editor = EditorChoice.Rule }, Partial, log.Add).Edit();
+        Assert.Empty(model.Questions);
+        Assert.Contains(log, line => line.Contains("规则初剪", StringComparison.Ordinal));
+
+        // Another AI backend: the index made for "local" is stale (index_freshness), so analysis runs again.
+        log.Clear();
+        var stale = new CutPipeline(options with { BackendSignature = "api:other" }, () => throw new InvalidOperationException("需要重新识别"), log.Add);
+        Assert.Equal("需要重新识别", Assert.Throws<InvalidOperationException>(() => stale.Edit()).Message);
+        Assert.Contains(log, line => line.Contains("ai_backend_changed", StringComparison.Ordinal));
     }
 
     [Fact]

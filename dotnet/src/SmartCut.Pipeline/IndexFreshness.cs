@@ -9,13 +9,13 @@ namespace SmartCut.Pipeline;
 public sealed record Freshness(bool Reusable, string Reason, bool Legacy = false);
 
 /// <summary>
-/// index.index_freshness for the C# workflow: the stored source path, the ASR profile signature
-/// and the sampled source identity must all still match. The AI backend signature is not
-/// checked: the rule workflow uses none of the fields a model writes.
+/// index.index_freshness for the C# workflow: the AI backend signature (when one is given), the
+/// stored source path, the ASR profile signature and the sampled source identity must all
+/// still match.
 /// </summary>
 public static class IndexFreshness
 {
-    public static Freshness Check(string indexJson, string source, string home)
+    public static Freshness Check(string indexJson, string source, string home, string? backendSignature = null)
     {
         Dictionary<string, object?> data;
         try
@@ -30,6 +30,11 @@ public static class IndexFreshness
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
             return new Freshness(false, "index_unreadable");
+        }
+        object? storedSignature = data.TryGetValue("ai_backend_signature", out object? signatureValue) ? signatureValue : "local";
+        if (backendSignature is not null && !(storedSignature is string signature && signature == backendSignature))
+        {
+            return new Freshness(false, "ai_backend_changed");
         }
         string sourcePath;
         try

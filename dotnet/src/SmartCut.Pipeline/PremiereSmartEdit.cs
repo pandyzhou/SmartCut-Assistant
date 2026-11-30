@@ -101,7 +101,7 @@ public static class PremiereSmartEdit
         indexDir ??= Path.Combine(home, "工作目录", "索引", Path.GetFileNameWithoutExtension(source));
         string outputDir = Path.Combine(home, "工作目录", "PR智能剪辑");
         Directory.CreateDirectory(outputDir);
-        log($"PR 完整智能剪辑：{EditConfigMode(mode)} / 保留 {Py.FormatFixed(keepRatio * 100.0, 0)}% / 音轨 {string.Join(",", tracks.Select(t => $"A{t + 1}"))}（C# 规则流水线）");
+        log($"PR 完整智能剪辑：{EditConfigMode(mode)} / 保留 {Py.FormatFixed(keepRatio * 100.0, 0)}% / 音轨 {string.Join(",", tracks.Select(t => $"A{t + 1}"))}（C# 流水线）");
         string fingerprint = PrWorkflow.SequenceFingerprint(sequence);
         string taskId = $"PR-{Convert.ToHexStringLower(System.Security.Cryptography.SHA1.HashData(Encoding.ASCII.GetBytes(fingerprint)))[..10]}-{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}";
         var pipeline = new CutPipeline(new CutOptions

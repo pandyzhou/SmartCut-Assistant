@@ -11,7 +11,8 @@
 | `src/SmartCut.Media` | FFmpeg：定位、按固定版本下载校验、列音轨、测电平、解码 16 kHz PCM、画面变化、素材身份、音频证据缓存、渲染成片 |
 | `src/SmartCut.Asr` | 语音识别引擎：SenseVoice（sherpa-onnx），模型按固定 SHA-256 下载 |
 | `src/SmartCut.Analyze` | 素材分析器：写出和 `index.py` 兼容的索引 |
-| `src/SmartCut.Pipeline` | 剪辑流水线：规则初剪、边界精修、切点定稿、出片、字幕、PR 智能剪辑 |
+| `src/SmartCut.Llm` | 大模型层：三种 API 协议的客户端、输出合同校验、本地 llama-server、模型剪辑师 |
+| `src/SmartCut.Pipeline` | 剪辑流水线：模型或规则初剪、边界精修、切点定稿、出片、字幕、PR 智能剪辑 |
 | `src/SmartCut.Cli` | `smartcut.exe` 命令行入口 |
 | `src/SmartCut.App` | `SmartCutApp.exe` 桌面界面（Avalonia，界面全部用代码搭，不用 XAML） |
 | `tools/AsrSpike` | 语音识别引擎对比工具（不进主解决方案，只在 `asr-spike` 工作流里编译） |
@@ -40,6 +41,25 @@
 - 默认仍用 Python 桥。设环境变量 `SMARTCUT_BRIDGE=dotnet`，并把 `smartcut.exe` 放到 `bin\smartcut\`（或用 `SMARTCUT_BRIDGE_EXE` 指定路径），SmartCut 启动时就改用 C# 桥；找不到时自动退回 Python 桥。
 
 CI 里有一个对拍测试：同时启动 `sync_server.py` 和 C# 桥，发同一组请求，要求状态码、响应头、JSON 和写出的文件完全一致。
+
+## 大模型层（阶段 6）
+
+`SmartCut.Llm` 移植了 Python 的 `llm_gateway`、`ai_api_contracts`、`ui/llm_bridge`、`setup_llm`（运行库部分）和 `model_editor`：
+
+- **API 客户端**（`ApiClient`）：OpenAI 兼容、Anthropic、Gemini 三种协议，接口地址拼法和 Python 相同（保留各家的 `/v4`、`compatible-mode/v1` 等路径，Gemini 的 Key 放查询串）。网络错误和 429/5xx 重试一次；出错信息和 `logs\ai-api.log` 里看不到 Key、自定义请求头的值和网址里的账号密码。设置来自 `conf\settings.json`（和 Python 共用，含 DPAPI 加密的 Key），`SMARTCUT_AI_*` 环境变量优先，额外请求头按 `llm.json` → `settings.json` → `SMARTCUT_AI_HEADERS` 合并。
+- **输出合同**（`ApiContracts`）：按提示词认出调用方，API 收到的是角色提示 + 本次合同，不是本地提示词；回答不合合同时把原因告诉模型再答一次，还不合就报错。21 种合同全部移植，字幕校对用到的 `proofread.correction_violation`（不许改人称、数字、标点、长度）也一起移植（`ProofreadRules`）。
+- **本地模型**（`LlamaServer`）：起一个 llama-server 子进程（空闲端口、`--jinja`、有 N 卡才 `-ngl 99`），等 `/health` 就绪，对话时关掉 Qwen3 的思考；上次崩溃留下的进程按 `logs\llama.pid` 收掉，输出写 `logs\llama-server.log`。用的模型是 `conf\llm.json` 选中的档位（Python 的 `ui/llm_bridge` 固定用 8B，除非设 `LLM_MODEL`；C# 跟随档位选择，`LLM_MODEL` 仍然有效）。
+- **运行库**（`LlamaRuntime`）：llama.cpp b12559，三个压缩包按固定大小和 SHA-256 下载，解压前逐个检查成员路径（拒绝 `..`、绝对路径、盘符、符号链接）。没有 N 卡时只下 CPU 版（Python 总是三个都下，多 620 MB）。命令行 `smartcut llm setup`，桌面端在“本地模型档位”窗口里下载。
+- **模型剪辑师**（`ModelEditor`）：按长停顿（和缓存的画面跳变）分章，把全片排成一条绝对时间的事件流（U = 有台词，G = 没检测到台词的区间），按 2360 字一批完整地交给模型，前后各带两个只读事件；模型只能写当前批的事件 ID，代码映射成秒，并按保留比例的台词预算封顶（目标 ±5 个百分点）；旧格式的自由秒数投影到完整事件上，投影不了就拒绝。之后去掉开头的无声段，再进入边界精修。
+
+剪辑流水线的初剪默认交给模型：设置里选了 AI API 就用 API；否则 llama.cpp 运行库和所选档位的模型都在就用本地模型；都没有就用规则剪辑并在日志里说明。`smartcut cut --editor rule` 总用规则，`--editor model` 没有模型时报错。用 API 时出错直接报错，不会偷偷换成本地模型或规则。
+
+和 Python 版的区别：
+
+- 暂不移植：关键帧的文字识别（RapidOCR）和逐轨听觉标签，提示词里每个事件写“未取得逐轨标签”；画面跳变只读 `shot_cuts.json` 缓存（Python 剪过一次才有），没有就只按停顿分章；编剧、导演等其他岗位还没接 API。
+- 索引新鲜度现在也比较大模型后端签名（`index.index_freshness` 的 `ai_backend_changed`），换了 API 账号或模型会重建索引，和 Python 一样。
+
+golden 测试：`g_llm.py` 覆盖合同判定和规范化输出、调用方识别、角色提示、接口地址、脱敏、校对规则、后端签名和设置读取；`g_model_editor.py` 让一个按种子出题的假模型回答 13 组素材（事件 ID、区间、自由秒数、坏 JSON、越权和未知 ID），C# 回放同样的回答，提问内容、日志、审计记录和保留时间轴都要逐字相同。
 
 ## 桌面界面（阶段 5）
 
@@ -76,10 +96,9 @@ smartcut cut 素材.mkv [--keep 75] [--mode gameplay|general] [--tracks 1,2] [--
 
 和 Python 版的区别：
 
-- Python 的智能剪辑由大模型挑内容（`model_editor`），没有大模型时的旧规则剪辑（`apply_cut_level`）也依赖剧本、去重和重录裁决。C# 版目前只做“留台词、删空段”，不挑内容；内容取舍等阶段 6 的大模型层；
+- 没有大模型时 C# 只做“留台词、删空段”；Python 没有大模型时的旧规则剪辑（`apply_cut_level`）还依赖剧本、去重和重录裁决，没有移植。有大模型时两边都用模型剪辑师（见阶段 6）；
 - 初剪之后的每一步都是 Python 代码的移植。CI 里有一个集成测试，在测试录音上同时跑 Python 的 `_WorkflowRun.refine_boundaries` / `finalize_cut_points` 和 C# 版，18 种组合（说话轨、保留比例、音轨选择）的结果逐段完全一致；
 - 暂不移植：模型辅助的切点重选、导演审片、转场（叠化、声音胶合、章节卡）、接缝音色对齐、烧字幕、ASS 字幕、贯穿底噪、BGM、响度统一、成片复审、逐轨审核；字幕的局部重听修复和上下文校对；
-- 判断索引是否新鲜时不比较大模型后端签名（规则流水线不用模型写的字段）；
 - 渲染时滤镜图写进文件，用 FFmpeg 7.0 起的 `-/filter_complex 文件` 读入（旧的 `-filter_complex_script` 在 `installer.py` 固定的 FFmpeg 版本里已经删掉）。FFmpeg 参数和 Python 逐字相同；区别只是 Python 会先试一下当前 FFmpeg（`ffmpeg_filter_script.py`），PATH 上 7.0 以前的老版本仍用旧写法，C# 只用固定构建，不试。
 
 | Python | C# |

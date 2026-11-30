@@ -153,7 +153,7 @@ public sealed class MainWindow : Window
 
         var form = new StackPanel { Spacing = 2 };
         form.Children.Add(header);
-        form.Children.Add(Ui.Hint("C# 规则流水线：保留全部台词，删掉没人说话的长段，再按字、整句、波形和画面帧收边，出 1920 宽成片和字幕。不使用大模型。"));
+        form.Children.Add(Ui.Hint("初剪交给设置里的大模型（AI API，或已下载的本地模型）按保留比例挑内容；没有大模型时保留全部台词、只删没人说话的长段。之后按字、整句、波形和画面帧收边，出 1920 宽成片和字幕。"));
         form.Children.Add(Ui.Row("素材", sourceRow));
         form.Children.Add(Ui.Row("剪辑模式", _mode));
         form.Children.Add(Ui.Row("保留比例", Ui.Horizontal(_keep, _keepLabel)));
