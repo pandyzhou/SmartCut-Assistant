@@ -43,7 +43,9 @@ CloseApplications=yes
 SetupLogging=yes
 
 [Languages]
-#if FileExists(AddBackslash(CompilerPath) + "Languages\ChineseSimplified.isl")
+#ifdef ChineseIsl
+Name: "chs"; MessagesFile: "{#ChineseIsl}"
+#elif FileExists(AddBackslash(CompilerPath) + "Languages\ChineseSimplified.isl")
 Name: "chs"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
 #else
 Name: "en"; MessagesFile: "compiler:Default.isl"

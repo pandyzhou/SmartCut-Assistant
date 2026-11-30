@@ -91,10 +91,15 @@ jobs:
         run: |
           $iscc = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) {
-            choco install innosetup -y --no-progress
+            choco install innosetup --version 6.7.1 -y --no-progress
             if ($LASTEXITCODE -ne 0) { throw "Inno Setup 安装失败" }
           }
-          & $iscc "/DAppVersion=${{ steps.version.outputs.version }}" "/DNumericVersion=${{ steps.version.outputs.numeric }}" `
+          # The Simplified Chinese messages are an unofficial Inno Setup translation: pinned to the
+          # release tag and checked by SHA-256 before use.
+          $isl = Join-Path $env:RUNNER_TEMP "ChineseSimplified.isl"
+          Invoke-WebRequest "https://raw.githubusercontent.com/jrsoftware/issrc/is-6_7_1/Files/Languages/Unofficial/ChineseSimplified.isl" -OutFile $isl
+          if ((Get-FileHash $isl -Algorithm SHA256).Hash -ne "7D544B9BB1D142CFA11F2E5D3CC8ABE2E55F8E066C5124E3772675AA236E1278") { throw "ChineseSimplified.isl 的 SHA-256 不对" }
+          & $iscc "/DAppVersion=${{ steps.version.outputs.version }}" "/DNumericVersion=${{ steps.version.outputs.numeric }}" "/DChineseIsl=$isl" `
             "/DStage=$PWD\staging" "/DOutDir=$PWD\release" dotnet\installer\SmartCut.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC 编译失败" }
       - name: SBOM and checksums
