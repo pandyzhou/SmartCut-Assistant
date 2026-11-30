@@ -63,7 +63,7 @@ SmartCut 是面向长视频、录播和游戏实况的 Windows 智能剪辑工�
 
 ## 授权说明
 
-本项目自有源代码采用 [MIT License](LICENSE) 开源。MIT 允许使用、复制、修改、发布、分发、再许可和销售，但必须保留版权与许可证声明。第三方组件继续遵守各自许可证，摘要见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)，完整文本由 `LICENSES/` 自动归档。
+本项目自有源代码采用 [MIT License](LICENSE) 开源。MIT 允许使用、复制、修改、发布、分发、再许可和销售，但必须保留版权与许可证声明。第三方组件继续遵守各自许可证，摘要见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)；C# 安装包实际带的依赖和许可证见每个 Release 附带的 CycloneDX SBOM。
 
 公开 GitHub 源码仓库默认不包含 EXE、`_internal`、模型、素材、日志、用户设置和工作目录。发布带第三方 DLL 的 Windows 成品包属于另一项分发工作，需要通过项目现有的第三方清单门禁；这不影响先公开 MIT 源代码。
 

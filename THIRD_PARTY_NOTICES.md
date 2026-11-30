@@ -2,7 +2,7 @@
 
 SmartCut 智能剪辑助手使用或可选集成多个第三方项目。下表用于发布审计，不替代各项目随附的完整许可证文本。
 
-默认 GitHub Release ZIP 是 source-bootstrap 包：它分发本项目源码、安装器、文档和 Premiere 插件源码，不分发 `智能剪辑助手.exe`、`_internal`、`.venv`、`runtime`、`bin` 或 `models`。首次安装时，安装器在用户机器上从上游来源取得所选依赖。`LICENSES/manifest.json` 中未完成的 native-runtime 条目用于阻止未经核实的离线 EXE/DLL 包公开发布，不表示 MIT 源码或默认联网安装包不能公开。
+GitHub Release 发布的是 C# 版安装包，带 .NET 运行时和 NuGet 依赖，完整清单和各自许可证见同一 Release 附带的 CycloneDX SBOM。FFmpeg、llama.cpp 和模型不随安装包分发，第一次用到时从上游来源下载。下表是 Python 源码版用到的依赖。
 
 | 组件 | 用途 | 常见许可证 |
 | --- | --- | --- |
@@ -25,5 +25,5 @@ FFmpeg 和 Qt 的实际义务取决于打包时使用的二进制、编译选项
 
 API 服务商（OpenAI、DeepSeek、阿里云、硅基流动、Moonshot、智谱、Anthropic、Google 等）不随本项目分发；使用者需自行遵守各服务条款。
 
-其他运行依赖包括 OpenCC Python（简繁转换）、RapidOCR / ONNX Runtime（OCR 与推理）、Pillow（图像）、pyclipper 与 Shapely（OCR 几何处理）。它们各有独立授权条款，发行者应以实际安装版本随附的许可证为准。PyInstaller 只列在开发构建依赖中。
+其他运行依赖包括 OpenCC Python（简繁转换）、RapidOCR / ONNX Runtime（OCR 与推理）、Pillow（图像）、pyclipper 与 Shapely（OCR 几何处理）。它们各有独立授权条款，发行者应以实际安装版本随附的许可证为准。
 

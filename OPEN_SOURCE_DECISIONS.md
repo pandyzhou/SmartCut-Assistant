@@ -1,5 +1,7 @@
 # GitHub 开源发布决定与离线成品包待办
 
+> 2026-11-30 起改为发布 C# 版安装包（`SmartCut-Setup-<版本>.exe`，在 GitHub Actions 里构建，随附 CycloneDX SBOM 和 SHA256SUMS），见 [C# 版说明](dotnet/README.md)。Python 版的 ZIP 发行脚本和它的合规材料（`requirements.lock`、`SBOM.cdx.json`、`LICENSES/`）已删除。下文除第 1 节的许可证决定外，都是 1.1.x Python 版发行时的记录。
+
 两位版权所有人已共同确认：项目自有源代码采用 MIT License。根目录已经加入正式 `LICENSE`，源码可以按 MIT 公开到 GitHub。MIT 同时允许第三方商用、修改、分发和闭源二次开发，使用者必须保留版权与许可证声明。
 
 ## 2026-11-26 自动收尾状态（1.1.4）
@@ -23,8 +25,6 @@
 - DeepSeek、OpenAI Codex 仅作为辅助开发工具列入致谢，不是版权所有人。
 
 ## 2. GitHub 发布范围（已确定）
-
-> 2026-11-30 起改为发布 C# 版安装包（`SmartCut-Setup-<版本>.exe`，在 GitHub Actions 里构建，随附 SBOM 和 SHA256SUMS），Python 版的 ZIP 发行脚本已删除，见 [C# 版说明](dotnet/README.md)。本节和第 4 节是 1.1.6 Python 版发行时的记录。
 
 - 默认 Release 发布 source-bootstrap ZIP，目标体验是“下载 ZIP → 解压 → 双击安装并启动 → 自动安装依赖与 PR 插件 → 启动软件”。
 - 默认 ZIP 不直接分发 EXE、`_internal`、FFmpeg/llama 二进制、Python 运行时、虚拟环境或模型权重。

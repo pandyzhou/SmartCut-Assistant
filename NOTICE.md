@@ -12,4 +12,4 @@ Copyright © 2026 瓜子神教大主教、不无聊的子枫哥
 
 DeepSeek 和 OpenAI Codex 仅作为 AI 辅助开发工具列出，不是本软件的版权所有人，也不取得本项目的所有权或授权决定权。
 
-本文件记录产品来源和贡献信息。项目自有源代码采用根目录 [MIT License](LICENSE)；第三方依赖继续遵守各自许可证，许可提示见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)，完整文本归档在 `LICENSES/`。
+本文件记录产品来源和贡献信息。项目自有源代码采用根目录 [MIT License](LICENSE)；第三方依赖继续遵守各自许可证，许可提示见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)；C# 安装包实际带的依赖和许可证见每个 Release 附带的 CycloneDX SBOM。
