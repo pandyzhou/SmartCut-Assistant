@@ -195,7 +195,7 @@ public class LlmClientTests
         using var home = new TempFolder();
         Directory.CreateDirectory(Path.Combine(home.Path, "conf"));
         string models = Path.Combine(home.Path, "models", "llm");
-        Assert.EndsWith(Path.Combine("models", "llm", "Qwen3-4B-Instruct-2507-Q4_K_M.gguf"), LlamaServer.ModelPath(home.Path));
+        Assert.Equal(Path.Combine(models, "Qwen3-8B-Q4_K_M.gguf"), LlamaServer.ModelPath(home.Path)); // llm_config.DEFAULTS: active_tier smart
         File.WriteAllText(Path.Combine(home.Path, "conf", "llm.json"), """{"active_tier":"smart","models":{"smart":"mine.gguf"}}""");
         Assert.Equal(Path.Combine(models, "mine.gguf"), LlamaServer.ModelPath(home.Path));
         Assert.Equal(Path.Combine(models, "Qwen3-14B-Q4_K_M.gguf"), LlamaServer.ModelPath(home.Path, "14B"));
