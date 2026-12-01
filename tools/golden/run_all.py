@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """Dump what the Python code returns, for the golden tests of the C# port.
 
-CI runs this on Windows (where SmartCut runs) before the .NET tests::
+The reference job of ci.yml runs this on Windows (where SmartCut runs) before its .NET
+tests; dotnet/tests/SmartCut.Tests/Golden keeps a copy of the output for the dotnet workflow::
 
     python tools/golden/run_all.py <output dir>
 

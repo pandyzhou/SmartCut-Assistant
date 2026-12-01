@@ -6,16 +6,19 @@ using SmartCut.Core.Premiere;
 namespace SmartCut.Tests;
 
 /// <summary>
-/// The reference outputs tools/golden/run_all.py takes from the Python code in CI,
-/// in the folder SMARTCUT_GOLDEN_DIR names.
+/// The reference outputs tools/golden/run_all.py took from the Python code, kept in the
+/// repository (tests\SmartCut.Tests\Golden) and copied next to the test assembly.
 /// </summary>
 internal static class GoldenData
 {
-    /// <summary>The folder run_all.py wrote into (media files the golden job made sit in its media subfolder).</summary>
+    /// <summary>
+    /// The folder with the reference outputs (the media files run_all.py made sit in its media
+    /// subfolder). SMARTCUT_GOLDEN_DIR names another one: ci.yml compares C# with a fresh run of
+    /// the Python code that way.
+    /// </summary>
     public static string Dir => Environment.GetEnvironmentVariable("SMARTCUT_GOLDEN_DIR") is { Length: > 0 } dir && !string.IsNullOrWhiteSpace(dir)
         ? dir
-        : throw new InvalidOperationException(
-            "没有设置 SMARTCUT_GOLDEN_DIR：golden 数据由 CI 里的 tools/golden/run_all.py 从 Python 代码生成");
+        : Path.Combine(AppContext.BaseDirectory, "Golden");
 
     /// <summary>
     /// Reference outputs frozen into the repository (tests\SmartCut.Tests\Fixed) for Python modules
@@ -143,6 +146,20 @@ internal static class GoldenData
         int from = Math.Max(0, i - 60);
         string Cut(string s) => s.Substring(from, Math.Min(s.Length - from, 160));
         return $"第 {i} 个字符起不同：\n  Python：{Cut(want)}\n  C#    ：{Cut(got)}";
+    }
+}
+
+/// <summary>
+/// The Python edition as a second opinion: some tests hand what C# wrote to the real Python code.
+/// They do so only where SMARTCUT_PYTHON names an interpreter that has the Python requirements
+/// (the reference job in ci.yml); the dotnet workflow runs without Python.
+/// </summary>
+internal static class PythonEdition
+{
+    public static bool TryGet(out string python)
+    {
+        python = Environment.GetEnvironmentVariable("SMARTCUT_PYTHON") ?? "";
+        return python.Length > 0;
     }
 }
 

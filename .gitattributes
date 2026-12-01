@@ -30,6 +30,7 @@ LICENSES/** whitespace=-trailing-space,-blank-at-eof
 *.zip binary
 *.7z binary
 *.pdf binary
+dotnet/tests/SmartCut.Tests/Golden/media/** binary
 
 
 # .NET project files.

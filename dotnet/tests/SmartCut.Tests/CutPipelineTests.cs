@@ -12,8 +12,8 @@ namespace SmartCut.Tests;
 /// <summary>
 /// The C# workflow end to end on a golden recording: analysis with a stand-in recogniser, the
 /// rule edit, the render (one decode, mixed audio, stems), subtitles, the task report, the FCP7
-/// XML, and the plans, whose hashes the real Python edit_plan must confirm. Then the Premiere
-/// smart edit on a panel sequence.
+/// XML, and the plans, whose hashes the real Python edit_plan confirms where Python is there
+/// (PythonEdition). Then the Premiere smart edit on a panel sequence.
 /// </summary>
 public class CutPipelineTests
 {
@@ -24,10 +24,10 @@ public class CutPipelineTests
     {
         ffmpeg = Environment.GetEnvironmentVariable("SMARTCUT_FFMPEG") ?? "";
         repo = Environment.GetEnvironmentVariable("SMARTCUT_REPO") ?? "";
-        python = Environment.GetEnvironmentVariable("SMARTCUT_PYTHON") ?? "";
-        if (ffmpeg.Length == 0 || repo.Length == 0 || python.Length == 0)
+        PythonEdition.TryGet(out python);
+        if (ffmpeg.Length == 0 || repo.Length == 0)
         {
-            Assert.False(Environment.GetEnvironmentVariable("CI") == "true", "CI 里必须设置 SMARTCUT_FFMPEG、SMARTCUT_REPO 和 SMARTCUT_PYTHON");
+            Assert.False(Environment.GetEnvironmentVariable("CI") == "true", "CI 里必须设置 SMARTCUT_FFMPEG 和 SMARTCUT_REPO");
             return false;
         }
         return true;
@@ -87,6 +87,10 @@ public class CutPipelineTests
         Assert.Equal(edit.Plan["plan_sha256"], again.Plan["plan_sha256"]);
 
         // Python recomputes the task seed and plan hash of every C# plan.
+        if (python.Length == 0)
+        {
+            return;
+        }
         string script = """
             import glob, json, os, sys
             sys.path.insert(0, sys.argv[1])

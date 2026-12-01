@@ -1,9 +1,9 @@
 name: dotnet
 
-# The C# port: Python reference outputs, then build + golden tests, then a
-# single-file smartcut.exe. All compiling happens here, never on a local machine.
-# Both test stages get the FFmpeg build installer.py pins, so the Python and C#
-# media code run the same ffmpeg on the same files.
+# The C# edition: build + tests against the reference outputs kept in the repository
+# (dotnet/tests/SmartCut.Tests/Golden), then the single-file exes. No Python here; ci.yml
+# has the job that compares C# with the live Python code. All compiling happens here,
+# never on a local machine.
 
 on:
   # Tags are left to release.yml, which runs this whole workflow first (workflow_call).
@@ -17,44 +17,8 @@ permissions:
   contents: read
 
 jobs:
-  golden:
-    name: Python reference outputs
-    runs-on: windows-latest
-    timeout-minutes: 20
-    env:
-      PYTHONUTF8: "1"
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-          cache: pip
-      - name: Install dependencies
-        run: python -m pip install -r requirements.txt -c constraints-runtime.txt
-      - name: Pinned FFmpeg build
-        id: ffsrc
-        run: python tools/ci/ffmpeg_source.py >> $env:GITHUB_OUTPUT
-      - uses: actions/cache@v6
-        with:
-          path: ${{ runner.temp }}/ffmpeg/ffmpeg.zip
-          key: ffmpeg-${{ steps.ffsrc.outputs.sha256 }}
-      - name: Get FFmpeg
-        shell: pwsh
-        run: >-
-          tools/ci/get-ffmpeg.ps1 -Url "${{ steps.ffsrc.outputs.url }}" -Size ${{ steps.ffsrc.outputs.size }}
-          -Sha256 ${{ steps.ffsrc.outputs.sha256 }} -Dir "${{ runner.temp }}/ffmpeg"
-      - name: Dump reference outputs
-        run: python tools/golden/run_all.py golden-out
-      - uses: actions/upload-artifact@v7
-        with:
-          name: golden
-          path: golden-out
-          if-no-files-found: error
-          retention-days: 7
-
   test:
     name: Build and test
-    needs: golden
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -62,47 +26,29 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "10.0.x"
-      # The bridge's differential test runs the real sync_server.py, and the analyzer
-      # test has the real Python code judge the index the C# analyzer writes.
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-          cache: pip
-      - name: Install Python dependencies
-        run: python -m pip install -r requirements.txt -c constraints-runtime.txt
-      - name: Pinned FFmpeg build (media tests, installer test)
-        id: ffsrc
-        run: python tools/ci/ffmpeg_source.py >> $env:GITHUB_OUTPUT
+      # The pinned FFmpeg build (tools/ci/ffmpeg-pin.json): the media tests decode the golden
+      # media files with it, and the installer test installs it.
       - uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/ffmpeg/ffmpeg.zip
-          key: ffmpeg-${{ steps.ffsrc.outputs.sha256 }}
+          key: ffmpeg-${{ hashFiles('tools/ci/ffmpeg-pin.json') }}
       - name: Get FFmpeg
         shell: pwsh
-        run: >-
-          tools/ci/get-ffmpeg.ps1 -Url "${{ steps.ffsrc.outputs.url }}" -Size ${{ steps.ffsrc.outputs.size }}
-          -Sha256 ${{ steps.ffsrc.outputs.sha256 }} -Dir "${{ runner.temp }}/ffmpeg"
+        run: tools/ci/get-ffmpeg.ps1 -Dir "${{ runner.temp }}/ffmpeg"
       # The SenseVoice test downloads the model with the product's pinned downloader; the
       # cache keeps it between runs.
       - uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/asr-models
           key: asr-models-sense-voice-int8-2024-07-17-v1
-      - uses: actions/download-artifact@v8
-        with:
-          name: golden
-          path: golden-out
       - name: Build
         working-directory: dotnet
         run: dotnet build SmartCut.slnx -c Release
       - name: Test
         working-directory: dotnet
         env:
-          SMARTCUT_GOLDEN_DIR: ${{ github.workspace }}/golden-out
-          SMARTCUT_PYTHON: python
           SMARTCUT_REPO: ${{ github.workspace }}
           SMARTCUT_ASR_MODELS: ${{ runner.temp }}/asr-models
-          PYTHONUTF8: "1"
         run: dotnet test SmartCut.slnx -c Release --no-build
 
   publish:

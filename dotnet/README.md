@@ -20,11 +20,10 @@
 
 ## 编译和测试只在 GitHub Actions 里做
 
-工作流 `.github/workflows/dotnet.yml` 分三步：
+工作流 `.github/workflows/dotnet.yml` 分两步，都不需要 Python：
 
-1. **golden**：在 Windows 上运行 `tools/golden/run_all.py`，把 Python 函数的输出写成 JSON；
-2. **test**：编译解决方案，运行测试，和 golden 逐项比对；
-3. **publish**：发布自包含的单文件 `smartcut.exe` 和 `SmartCutApp.exe`（win-x64），在运行页面的 artifact 里下载。
+1. **test**：编译解决方案，运行测试，和仓库里的 golden 数据逐项比对；
+2. **publish**：发布自包含的单文件 `smartcut.exe` 和 `SmartCutApp.exe`（win-x64），在运行页面的 artifact 里下载。
 
 推送 `v*` 标签时由 `release.yml` 发布，见下面的“发布（阶段 7）”。
 
@@ -32,7 +31,11 @@
 
 ## golden 测试
 
-`tools/golden/g_<模块>.py` 调用 Python 函数，记录输入和输出；C# 测试读这些 JSON，用同样的输入调用移植后的代码，要求结果完全相同（浮点数按位比较）。数据每次都在 CI 里从当前的 Python 代码现场生成，不提交进仓库。
+`tools/golden/g_<模块>.py` 调用 Python 函数，记录输入和输出；C# 测试读这些 JSON，用同样的输入调用移植后的代码，要求结果完全相同（浮点数按位比较）。
+
+这些 JSON 和生成它们时用的测试媒体固定在 `tests/SmartCut.Tests/Golden/` 里，dotnet 工作流直接读，不运行 Python。
+
+Python 版还在仓库里的这段时间，`ci.yml` 的 **reference** 任务会再跑一遍：现场运行 `tools/golden/run_all.py`，让 C# 对照这份新数据，并打开那几个把 C# 结果交给真实 Python 代码检查的测试（设了 `SMARTCUT_PYTHON` 才运行）。要更新 `Golden/` 里的数据，把这个任务的 `golden` artifact 下载下来覆盖进去。
 
 Python 模块被 C# 完全接管并删除后，它最后一次的输出冻结在 `tests/SmartCut.Tests/Fixed/` 里，C# 继续对照这份固定数据（目前有 `fcpxml.json`，来自已删除的 `export_xml.py`）。
 
@@ -53,7 +56,7 @@ CI 里有一个对拍测试：同时启动 `sync_server.py` 和 C# 桥，发同�
 1. 先完整跑一遍 dotnet 工作流（golden 对照和全部测试），不过就不发布；
 2. 以标签里的版本号发布 `smartcut.exe` 和 `SmartCutApp.exe`；
 3. 用 Inno Setup（在 CI 里安装和编译，脚本是 `dotnet/installer/SmartCut.iss`）打成 `SmartCut-Setup-<版本>.exe`：装到当前用户的 `%LOCALAPPDATA%\Programs\SmartCut`，不要管理员权限；带上 `conf\`、Premiere 面板、许可证和第三方说明。升级时用户会改的 `terms.txt`、`asr_terms.txt`、`llm.json` 不覆盖；卸载时删掉运行时下载的 `bin\` 和 `logs\`，保留模型、设置和工作目录；
-4. 另出 `SmartCut-PR-Panel-<版本>.zip`（面板，解压就是 `com.smartcut.prbridge` 目录）、CycloneDX SBOM（`tools/release/dotnet_sbom.py` 从 NuGet 依赖和各包的 nuspec 生成，没有声明许可的包会让发布失败，人工核对后写进 `tools/release/dotnet_licenses.json`）和 `SHA256SUMS.txt`；
+4. 另出 `SmartCut-PR-Panel-<版本>.zip`（面板，解压就是 `com.smartcut.prbridge` 目录）、CycloneDX SBOM（`tools/release/dotnet-sbom.ps1` 从 NuGet 依赖和各包的 nuspec 生成，没有声明许可的包会让发布失败，人工核对后写进 `tools/release/dotnet_licenses.json`）和 `SHA256SUMS.txt`；
 5. 创建 GitHub Release，说明里列出上一个标签以来的提交标题。
 
 在 Actions 页面手动运行 release 工作流（填一个版本号）只打包成 artifact，不发布。
@@ -176,7 +179,7 @@ CI 里有一个集成测试：在测试视频上跑完整分析，再调用真�
 - `smartcut probe 文件`：列出音轨并测电平，输出 JSON；
 - `smartcut ffmpeg`：检查 `bin\ffmpeg.exe`，没有就下载固定版本并校验。
 
-CI 的两个测试阶段都会下载 `installer.py` 里固定的 FFmpeg（有缓存）。golden 阶段用它生成几段测试媒体（多音轨 MKV、中文文件名的 MP4、5.1/7.1 环绕声、无音轨视频等），记录 Python 的探测、电平和解码结果；C# 用同一个 FFmpeg 处理同样的文件，解码出的 PCM 要逐字节相同（比 SHA-256）。
+CI 下载 `tools/ci/ffmpeg-pin.json` 里固定的 FFmpeg（有缓存），和程序自己安装的是同一个构建（有测试保证两处一致）。golden 数据里有几段用它生成的测试媒体（多音轨 MKV、中文文件名的 MP4、5.1/7.1 环绕声、无音轨视频等），以及 Python 的探测、电平和解码结果；C# 用同一个 FFmpeg 处理同样的文件，解码出的 PCM 要逐字节相同（比 SHA-256）。
 
 ## 已移植（阶段 1：纯算法）
 

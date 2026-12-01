@@ -9,9 +9,9 @@ using SmartCut.Core.Asr;
 namespace SmartCut.Tests;
 
 /// <summary>
-/// The C# analyzer end to end on a golden media file, with a stand-in recogniser; then the
-/// real Python code judges the index: index_freshness must accept it as fresh, and the
-/// editors' loaders must read it (same sentence and evidence counts).
+/// The C# analyzer end to end on a golden media file, with a stand-in recogniser; then, where
+/// Python is there (PythonEdition), the real Python code judges the index: index_freshness must
+/// accept it as fresh, and the editors' loaders must read it (same sentence and evidence counts).
 /// </summary>
 public class AnalyzerTests
 {
@@ -20,10 +20,9 @@ public class AnalyzerTests
     {
         string? ffmpeg = Environment.GetEnvironmentVariable("SMARTCUT_FFMPEG");
         string? repo = Environment.GetEnvironmentVariable("SMARTCUT_REPO");
-        string? python = Environment.GetEnvironmentVariable("SMARTCUT_PYTHON");
-        if (string.IsNullOrEmpty(ffmpeg) || string.IsNullOrEmpty(repo) || string.IsNullOrEmpty(python))
+        if (string.IsNullOrEmpty(ffmpeg) || string.IsNullOrEmpty(repo))
         {
-            Assert.False(Environment.GetEnvironmentVariable("CI") == "true", "CI 里必须设置 SMARTCUT_FFMPEG、SMARTCUT_REPO 和 SMARTCUT_PYTHON");
+            Assert.False(Environment.GetEnvironmentVariable("CI") == "true", "CI 里必须设置 SMARTCUT_FFMPEG 和 SMARTCUT_REPO");
             return;
         }
         string media = Path.Combine(GoldenData.Dir, "media", "obs.mkv");
@@ -40,6 +39,10 @@ public class AnalyzerTests
         Assert.Equal(4, ((List<object?>)result["audio_streams"]!).Count);
         Assert.NotEmpty((List<object?>)result["segments"]!);
         Assert.Contains(log, line => line.Contains("人名/系列名纠正", StringComparison.Ordinal) || line.Contains("术语", StringComparison.Ordinal));
+        if (!PythonEdition.TryGet(out string python))
+        {
+            return;
+        }
 
         string script = """
             import json, sys

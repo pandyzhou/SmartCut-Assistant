@@ -29,8 +29,6 @@ jobs:
     needs: verify
     runs-on: windows-latest
     timeout-minutes: 40
-    env:
-      PYTHONUTF8: "1"
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -38,9 +36,6 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "10.0.x"
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
       - name: Version
         id: version
         shell: pwsh
@@ -77,8 +72,7 @@ jobs:
           dotnet list src/SmartCut.Cli/SmartCut.Cli.csproj package --include-transitive --format json > ../list-cli.json
           dotnet list src/SmartCut.App/SmartCut.App.csproj package --include-transitive --format json > ../list-app.json
           $runtime = (dotnet --list-runtimes | Select-String '^Microsoft\.NETCore\.App (10\.\S+)' | ForEach-Object { $_.Matches[0].Groups[1].Value } | Select-Object -Last 1)
-          python ../tools/release/dotnet_sbom.py --version ${{ steps.version.outputs.version }} --runtime "$runtime" --out ../staging ../list-cli.json ../list-app.json
-          if ($LASTEXITCODE -ne 0) { throw "有 NuGet 包没有声明许可：核对后写进 tools/release/dotnet_licenses.json" }
+          ../tools/release/dotnet-sbom.ps1 -Version ${{ steps.version.outputs.version }} -Runtime "$runtime" -Out ../staging -Lists ../list-cli.json, ../list-app.json
       - name: Premiere panel zip
         shell: pwsh
         run: |

@@ -124,4 +124,6 @@ dotnet/**/obj/
 dotnet/**/TestResults/
 publish/
 golden-out/
+# The golden tests' media files: made by ffmpeg from test signals, part of the reference data
+!dotnet/tests/SmartCut.Tests/Golden/media/*
 *.trx

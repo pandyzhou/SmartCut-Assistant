@@ -270,16 +270,19 @@ public sealed class PanelInstallerTests : IDisposable
     public void BundledPanelInstallsAndHashesLikePython()
     {
         string? repo = Environment.GetEnvironmentVariable("SMARTCUT_REPO");
-        string? python = Environment.GetEnvironmentVariable("SMARTCUT_PYTHON");
-        if (string.IsNullOrEmpty(repo) || string.IsNullOrEmpty(python))
+        if (string.IsNullOrEmpty(repo))
         {
-            Assert.False(Environment.GetEnvironmentVariable("CI") == "true", "CI 里必须设置 SMARTCUT_PYTHON 和 SMARTCUT_REPO");
+            Assert.False(Environment.GetEnvironmentVariable("CI") == "true", "CI 里必须设置 SMARTCUT_REPO");
             return;
         }
         string panel = PanelInstaller.ExtensionSource(repo);
         InstallResult result = PanelInstaller.Install(panel, _targetRoot, configureDebug: false);
         Assert.Equal(PanelInstaller.ManifestVersion(panel), result.Version);
         SameTree(panel, result.Target);
+        if (!PythonEdition.TryGet(out string python))
+        {
+            return;
+        }
 
         var info = new ProcessStartInfo(python) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8 };
         info.ArgumentList.Add("-c");

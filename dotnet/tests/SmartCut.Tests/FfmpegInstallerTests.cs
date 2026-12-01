@@ -63,6 +63,23 @@ public class FfmpegInstallerTests
         Assert.Contains(log, line => line.Contains("SHA256 不匹配", StringComparison.Ordinal));
     }
 
+    /// <summary>CI downloads the build tools\ci\ffmpeg-pin.json names; it must be the one the app installs.</summary>
+    [Fact]
+    public void CiUsesTheBuildTheAppInstalls()
+    {
+        string? repo = Environment.GetEnvironmentVariable("SMARTCUT_REPO");
+        if (string.IsNullOrEmpty(repo))
+        {
+            Assert.False(Environment.GetEnvironmentVariable("CI") == "true", "CI 里必须设置 SMARTCUT_REPO");
+            return;
+        }
+        using var pin = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(Path.Combine(repo, "tools", "ci", "ffmpeg-pin.json")));
+        FfmpegSource app = FfmpegInstaller.Sources[0];
+        Assert.Equal(app.Url, pin.RootElement.GetProperty("url").GetString());
+        Assert.Equal(app.Size, pin.RootElement.GetProperty("size").GetInt64());
+        Assert.Equal(app.Sha256, pin.RootElement.GetProperty("sha256").GetString());
+    }
+
     /// <summary>The whole install against the pinned build, served from the copy CI already downloaded.</summary>
     [Fact]
     public async Task InstallsThePinnedBuild()

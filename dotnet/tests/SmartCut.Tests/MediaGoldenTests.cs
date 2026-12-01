@@ -22,7 +22,7 @@ public class MediaGoldenTests
         bool real = cases.Any(c => c.GetProperty("fn").GetString()!.StartsWith("real_", StringComparison.Ordinal));
         if (Environment.GetEnvironmentVariable("CI") == "true")
         {
-            Assert.True(real, "CI 的 golden 数据里没有真实媒体用例：golden 任务应设置 SMARTCUT_FFMPEG");
+            Assert.True(real, "golden 数据里没有真实媒体用例：生成它的时候没有设置 SMARTCUT_FFMPEG");
         }
         string? ffmpeg = Environment.GetEnvironmentVariable("SMARTCUT_FFMPEG");
         if (real)

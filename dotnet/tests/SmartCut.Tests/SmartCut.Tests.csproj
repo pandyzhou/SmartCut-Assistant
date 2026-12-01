@@ -31,6 +31,8 @@
   <ItemGroup>
     <!-- Frozen reference outputs of Python modules that have been deleted. -->
     <None Include="Fixed\*.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Reference outputs of the Python code and the media files they were taken from. -->
+    <None Include="Golden\**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>
