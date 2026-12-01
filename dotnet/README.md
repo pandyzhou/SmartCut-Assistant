@@ -82,6 +82,20 @@ Python 版的默认值也随这一阶段切换：`bin\smartcut\smartcut.exe` 在
 
 golden 测试：`g_llm.py` 覆盖合同判定和规范化输出、调用方识别、角色提示、接口地址、脱敏、校对规则、后端签名和设置读取；`g_model_editor.py` 让一个按种子出题的假模型回答 13 组素材（事件 ID、区间、自由秒数、坏 JSON、越权和未知 ID），C# 回放同样的回答，提问内容、日志、审计记录和保留时间轴都要逐字相同。
 
+## 编剧（多智能体迁移第 1 期）
+
+`SmartCut.Core/Editing/SourceTimeline.cs` 和 `SmartCut.Llm/ScriptWriter.cs` 移植 `source_timeline.py` 和 `script_writer.py`。游戏实况模式下、有大模型时，流水线在分析之后、初剪之前先写剧本：
+
+1. **读片**：把素材展开成按源时间排序的事件（U 是带台词的区间，G 是没检测到台词的区间），每个事件带画面变化和响度证据；按完整事件分批（最多 50 句、2600 字、约 2400 tokens）交给模型，每批得到摘要、重要度和最多 3 个关键句。请求过大时自动对半拆开重试；
+2. **排章**：把各批摘要交给模型，合并成章节（标题、取舍建议）和一条主线。本地模型没合并好时按重要度兜底合并；用 AI API 时答案不可用就报错停止，和 Python 一样；
+3. 剧本写进 `index.json` 的 `script`（并按“模式:力度:百分比”缓存在 `script_variants`），同时写一份人能读的 `剧本.md`。时间轴、力度、模式和模型后端都没变时直接复用；只改了力度时复用读片结果，只重新排章。
+
+模型剪辑师（阶段 6）会把主线和本批涉及的章节放进提问里。通用模式不写剧本；没有大模型时也不写（规则剪辑不看剧本）。
+
+golden 测试 `g_script_writer.py`：14 组事件时间轴（乱序、重叠、字典形式和坏行）、8 份索引的事件行和分批、10 组完整的写剧本过程（脚本化的假模型按种子回答或报错，C# 回放同样的回答，提问、日志、剧本、缓存和 `剧本.md` 都要逐字相同）。
+
+和 Python 的一处区别：模型的回答里没有“摘要”这一行时，Python 会因为类型错误中断，C# 把它当成空摘要继续。
+
 ## 桌面界面（阶段 5）
 
 `SmartCutApp.exe` 和 `smartcut.exe` 一起在 dotnet 工作流的 artifact `smartcut-win-x64` 里。放进 SmartCut 程序目录（或它的 `bin\`、`bin\smartcut\`）运行，程序目录按 `SMARTCUT_HOME`，再往上找第一个带 `conf` 的文件夹。
@@ -119,7 +133,7 @@ smartcut cut 素材.mkv [--keep 75] [--mode gameplay|general] [--tracks 1,2] [--
 
 - 没有大模型时 C# 只做“留台词、删空段”；Python 没有大模型时的旧规则剪辑（`apply_cut_level`）还依赖剧本、去重和重录裁决，没有移植。有大模型时两边都用模型剪辑师（见阶段 6）；
 - 初剪之后的每一步都是 Python 代码的移植。CI 里有一个集成测试，在测试录音上同时跑 Python 的 `_WorkflowRun.refine_boundaries` / `finalize_cut_points` 和 C# 版，18 种组合（说话轨、保留比例、音轨选择）的结果逐段完全一致；
-- 暂不移植：模型辅助的切点重选、导演审片、转场（叠化、声音胶合、章节卡）、接缝音色对齐、烧字幕、ASS 字幕、贯穿底噪、BGM、响度统一、成片复审、逐轨审核；字幕的局部重听修复和上下文校对；
+- 还没移植（按多智能体迁移的后几期逐步做）：模型辅助的切点重选、导演审片、转场（叠化、声音胶合、章节卡）、接缝音色对齐、烧字幕、ASS 字幕、贯穿底噪、BGM、响度统一、成片复审、逐轨审核；字幕的局部重听修复和上下文校对；
 - 渲染时滤镜图写进文件，用 FFmpeg 7.0 起的 `-/filter_complex 文件` 读入（旧的 `-filter_complex_script` 在 `installer.py` 固定的 FFmpeg 版本里已经删掉）。FFmpeg 参数和 Python 逐字相同；区别只是 Python 会先试一下当前 FFmpeg（`ffmpeg_filter_script.py`），PATH 上 7.0 以前的老版本仍用旧写法，C# 只用固定构建，不试。
 
 | Python | C# |

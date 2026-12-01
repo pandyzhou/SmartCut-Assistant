@@ -105,6 +105,9 @@ public static class EditConfig
         return Modes.ContainsKey(key) ? key : DefaultMode;
     }
 
+    /// <summary>edit_modes.profile(name)["story_structure"]: whether the mode edits along a script of chapters (only gameplay does).</summary>
+    public static bool StoryStructure(string? name) => NormalizeMode(name) == "gameplay";
+
     /// <summary>edit_modes.label.</summary>
     public static string ModeLabel(string? name) => Modes[NormalizeMode(name)].Label;
 

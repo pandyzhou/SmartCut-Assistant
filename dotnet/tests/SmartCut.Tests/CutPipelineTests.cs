@@ -133,10 +133,15 @@ public class CutPipelineTests
         }
     }
 
-    /// <summary>Deletes every no-speech (G) event it may write, and remembers the questions.</summary>
+    /// <summary>
+    /// As the editor: deletes every no-speech (G) event it may write, and remembers the questions.
+    /// As the writer: one summary per batch and one chapter over all of them.
+    /// </summary>
     private sealed class DropGaps : IChatModel
     {
         public List<string> Questions { get; } = [];
+
+        public List<string> WriterQuestions { get; } = [];
 
         public string Describe => "测试模型";
 
@@ -144,6 +149,17 @@ public class CutPipelineTests
 
         public string Chat(string system, string user, int maxTokens = 400, double temperature = 0.3, CancellationToken cancel = default)
         {
+            if (user.Contains("时间轴段摘要：", StringComparison.Ordinal))
+            {
+                WriterQuestions.Add(user);
+                MatchCollection chunks = Regex.Matches(user, @"^(B\d+) / ", RegexOptions.Multiline);
+                return $"1|{chunks[0].Groups[1].Value}|{chunks[^1].Groups[1].Value}|整段录像|只留关键\n主线：测试主线";
+            }
+            if (user.Contains("时间轴事件：", StringComparison.Ordinal) && !user.Contains("只允许这些 ID", StringComparison.Ordinal))
+            {
+                WriterQuestions.Add(user);
+                return "摘要：说话和等待\n重要度：3\n关键：" + Regex.Match(user, @"^(U\d+) \| U ", RegexOptions.Multiline).Groups[1].Value;
+            }
             Questions.Add(user);
             string writable = Regex.Match(user, "只允许这些 ID：([^】]*)】").Groups[1].Value;
             var gaps = writable.Split(',').Where(id => id.StartsWith('G')).ToList();
@@ -174,6 +190,14 @@ public class CutPipelineTests
         Assert.NotEmpty(model.Questions);
         Assert.All(model.Questions, q => Assert.Contains("全片目标约保留 60%", q));
         Assert.Contains("③ 剪辑师（模型）", logs);
+        // The writer went first: its script is in the index, readable beside it, and the editor was told the main line.
+        Assert.True(model.WriterQuestions.Count >= 2, logs);
+        Assert.Contains("② 编剧：按medium力度整理全片剧本…", logs);
+        var script = (Dictionary<string, object?>)IndexData.Load(index)["script"]!;
+        Assert.Equal("测试主线", script["mainline"]);
+        Assert.Equal("整段录像", ((Dictionary<string, object?>)((List<object?>)script["sections"]!)[0]!)["title"]);
+        Assert.Contains("**主线**：测试主线", File.ReadAllText(Path.Combine(index, "剧本.md"), Encoding.UTF8), StringComparison.Ordinal);
+        Assert.All(model.Questions, q => Assert.Contains("测试主线", q));
         Assert.Contains("模型理由：第1批：删掉空场", logs);
         var evidence = (Dictionary<string, object?>)edit.Plan["evidence"]!;
         var editor = (Dictionary<string, object?>)evidence["model_editor"]!;
@@ -184,11 +208,19 @@ public class CutPipelineTests
         Assert.True(kept < edit.Index.Duration - 5.0, $"模型删掉的空场应体现在初剪里（保留 {kept} 秒）\n{logs}");
         Assert.True(edit.Spans.Count > 0, logs);
 
+        // The same edit again: the script still fits, so the writer is not asked.
+        model.WriterQuestions.Clear();
+        log.Clear();
+        new CutPipeline(options, Partial, log.Add).Edit();
+        Assert.Empty(model.WriterQuestions);
+        Assert.Contains(log, line => line.Contains("② 编剧：现有剧本已匹配medium力度", StringComparison.Ordinal));
+
         // Rules asked for: the model is not consulted.
         model.Questions.Clear();
         log.Clear();
         new CutPipeline(options with { Editor = EditorChoice.Rule }, Partial, log.Add).Edit();
         Assert.Empty(model.Questions);
+        Assert.Empty(model.WriterQuestions);
         Assert.Contains(log, line => line.Contains("规则初剪", StringComparison.Ordinal));
 
         // Another AI backend: the index made for "local" is stale (index_freshness), so analysis runs again.

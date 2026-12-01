@@ -83,9 +83,10 @@ public sealed record EditOutcome(
 public sealed record RenderOutcome(string Video, double Minutes, string? Subtitles, int SubtitleCount, string Report, IReadOnlyDictionary<string, string> Stems);
 
 /// <summary>
-/// The C# workflow: analyse (or reuse a fresh index), the first cut (the model editor when a
-/// model is configured, else the rule editor), boundary refinement, cut-point finalisation,
-/// then render and subtitles. Every stage writes the same content-addressed plan artifacts
+/// The C# workflow: analyse (or reuse a fresh index), the script (the writer, when a model is
+/// configured and the mode edits along a story), the first cut (the model editor when a model
+/// is configured, else the rule editor), boundary refinement, cut-point finalisation, then
+/// render and subtitles. Every stage writes the same content-addressed plan artifacts
 /// as autopilot (index\plans\).
 /// </summary>
 public sealed class CutPipeline(
@@ -166,7 +167,77 @@ public sealed class CutPipeline(
         Log($"耗时 {name}：{Py.FormatFixed(seconds, 1)} 秒");
     }
 
-    /// <summary>Analysis and the deterministic edit, up to the frozen timeline (autopilot's stages ① to ⑥ minus the model roles).</summary>
+    /// <summary>
+    /// autopilot's writer stage: the script of chapters the model editor follows. Only for a
+    /// mode that edits along a story, a complete index and a configured model; a script that
+    /// was written for this timeline, strength, mode and backend is kept. The script goes into
+    /// index.json, and 剧本.md beside it is the copy a person can read.
+    /// </summary>
+    private void Writer(IndexData data, string indexDir, string level, double keepRatio, string mode, SmartCut.Llm.IChatModel? model)
+    {
+        Stopwatch stage = Stopwatch.StartNew();
+        if (!EditConfig.StoryStructure(mode))
+        {
+            Log("② 编剧：通用模式不强制生成剧情剧本");
+        }
+        else if (!PyObj.Truthy(data["analysis"]) || !PyObj.Truthy(data["segments"]))
+        {
+            Log("② 编剧：索引不完整，后续使用兜底剧情策略");
+        }
+        else if (model is null)
+        {
+            Log("② 编剧：没有大模型，这次不写剧本（规则剪辑不看剧本）");
+        }
+        else
+        {
+            var script = data["script"] as Dictionary<string, object?> ?? new Dictionary<string, object?>();
+            string backend = BackendSignature;
+            object? cutLevel = script.GetValueOrDefault("cut_level");
+            object? scriptMode = script.GetValueOrDefault("mode");
+            bool mismatch = (PyObj.Truthy(cutLevel) ? PyObj.Str(cutLevel) : "") != level
+                || !EditPlan.PyEquals(script.GetValueOrDefault("keep_ratio"), keepRatio)
+                || (PyObj.Truthy(scriptMode) ? PyObj.Str(scriptMode) : "") != mode
+                || script.GetValueOrDefault("timeline_schema") as string != SourceTimeline.Schema
+                || script.GetValueOrDefault("decision_space") as string != "source_timeline_event_ids"
+                || (script.TryGetValue("backend_signature", out object? written) ? written as string : "local") != backend
+                || script.GetValueOrDefault("timeline_revision") as string != SourceTimeline.Revision(SmartCut.Llm.ScriptWriter.SourceEvents(data.Data));
+            if (!PyObj.Truthy(script.GetValueOrDefault("sections")) || mismatch)
+            {
+                Log($"② 编剧：按{level}力度整理全片剧本…");
+                // An API answers each role under that role's own instructions; the local model is shared with the editor.
+                SmartCut.Llm.IChatModel writer = model is SmartCut.Llm.ApiClient
+                    ? new SmartCut.Llm.ApiClient(_api.Value, Path.Combine(options.Home, "logs", "ai-api.log"), "writer")
+                    : model;
+                void Readable(string text)
+                {
+                    string path = Path.Combine(indexDir, "剧本.md");
+                    try
+                    {
+                        File.WriteAllText(path, TextFile.PythonNewlines(text), new UTF8Encoding(false));
+                        Log("   剧本文件：" + path);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        Log("   剧本文件没写成：" + PyText.Slice(ex.Message, 0, 60));
+                    }
+                }
+                SmartCut.Llm.ScriptResult result = SmartCut.Llm.ScriptWriter.Build(
+                    data.Data, () => writer, backend, message => Log("   " + message), level, mode, keepRatio: keepRatio,
+                    markdown: Readable, cancel: cancel);
+                if (result.IndexChanged)
+                {
+                    Analyzer.WriteIndex(Path.Combine(indexDir, "index.json"), data.Data);
+                }
+            }
+            else
+            {
+                Log($"② 编剧：现有剧本已匹配{level}力度");
+            }
+        }
+        Done("编剧", stage);
+    }
+
+    /// <summary>Analysis, the script and the edit, up to the frozen timeline (autopilot's stages ① to ⑥ minus the director).</summary>
     public EditOutcome Edit()
     {
         if (!File.Exists(Source))
@@ -186,6 +257,31 @@ public sealed class CutPipeline(
         IndexData data = IndexData.Load(indexDir);
         Log($"   素材 {Py.FormatFixed(data.Duration / 60.0, 1)} 分钟 / {data.Segments().Count} 句台词");
         Done("分析", stage);
+        cancel.ThrowIfCancellationRequested();
+
+        SmartCut.Llm.IChatModel? model = options.Editor == EditorChoice.Rule ? null : options.ChatModel;
+        bool ownsModel = false;
+        if (model is null && options.Editor != EditorChoice.Rule && data.Segments().Any(s => s.End > s.Start))
+        {
+            model = ModelEditStage.Open(options.Home, options.Editor, _api.Value, Log);
+            ownsModel = model is not null;
+        }
+        else if (model is null && options.Editor == EditorChoice.Model)
+        {
+            throw new InvalidOperationException("索引里没有逐句台词，模型剪辑师无从判断（先跑分析）");
+        }
+        try
+        {
+            Writer(data, indexDir, level, keepRatio, mode, model);
+        }
+        catch
+        {
+            if (ownsModel)
+            {
+                (model as IDisposable)?.Dispose();
+            }
+            throw;
+        }
         cancel.ThrowIfCancellationRequested();
 
         stage = Stopwatch.StartNew();
@@ -208,17 +304,6 @@ public sealed class CutPipeline(
             ["index_schema"] = PyObj.Truthy(schema) ? schema : new Dictionary<string, object?>(),
         };
         List<Interval> semantic;
-        SmartCut.Llm.IChatModel? model = options.Editor == EditorChoice.Rule ? null : options.ChatModel;
-        bool ownsModel = false;
-        if (model is null && options.Editor != EditorChoice.Rule && data.Segments().Any(s => s.End > s.Start))
-        {
-            model = ModelEditStage.Open(options.Home, options.Editor, _api.Value, Log);
-            ownsModel = model is not null;
-        }
-        else if (model is null && options.Editor == EditorChoice.Model)
-        {
-            throw new InvalidOperationException("索引里没有逐句台词，模型剪辑师无从判断（先跑分析）");
-        }
         if (model is not null)
         {
             try
