@@ -31,7 +31,7 @@ public class DirectorAudioGoldenTests
     }
 
     /// <summary>Structural equality with numbers allowed to differ by <paramref name="tolerance"/>.</summary>
-    private static string? Near(object? want, object? got, double tolerance, string path = "$")
+    internal static string? Near(object? want, object? got, double tolerance, string path = "$")
     {
         switch (want)
         {
