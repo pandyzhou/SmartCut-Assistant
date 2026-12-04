@@ -21,6 +21,25 @@ import cut_strength
 import edit_modes
 import edit_plan
 import silence_trim
+from unittest import mock
+
+import g_seam
+
+
+class _SeamServer:
+    """proofread.Server stand-in for the seam picker: scripted answers, no model."""
+
+    def __init__(self, *args, **kwargs):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def chat(self, system, user, max_tokens=600, timeout=300):
+        return g_seam.scripted_answer(user)
 
 NAME = "pipeline"
 
@@ -63,12 +82,12 @@ def _index(speech_track):
     }
 
 
-def _runtime(media, tracks, keep_ratio):
+def _runtime(media, tracks, keep_ratio, seam=False):
     run = object.__new__(autopilot._WorkflowRun)
     run.src = os.path.abspath(media)
     run.tracks = tracks
     run.keep_ratio = keep_ratio
-    run.director_conf = {"seam_pick_enabled": False}
+    run.director_conf = {"seam_pick_enabled": bool(seam)}
     run.should_cancel = lambda: False
     run._audio_cache = None
     run._audio_cache_tracks = ()
@@ -115,12 +134,14 @@ def cases():
     if not os.path.isfile(media):
         return out
     number = 0
-    for speech_track in (3, 2):
-        data = _index(speech_track)
-        for keep_ratio in (0.75, 0.35, 1.0):
-            for tracks in (None, [speech_track], [0, speech_track]):
+    runs = [(speech_track, keep_ratio, tracks, False)
+            for speech_track in (3, 2) for keep_ratio in (0.75, 0.35, 1.0)
+            for tracks in (None, [speech_track], [0, speech_track])]
+    runs += [(3, 0.75, None, True), (3, 0.35, None, True), (2, 0.75, [0, 2], True)]
+    for speech_track, keep_ratio, tracks, seam in runs:
+                data = _index(speech_track)
                 number += 1
-                run = _runtime(media, tracks, keep_ratio)
+                run = _runtime(media, tracks, keep_ratio, seam)
                 try:
                     gap = cut_strength.no_dialogue_gap_seconds(keep_ratio)
                     editor, _gaps = silence_trim.trim_no_dialogue(
@@ -128,11 +149,15 @@ def cases():
                     seed = "seed-%02d" % number
                     refined, details, summary = run.refine_boundaries(data, editor, seed)
                     logs = []
-                    final, cut_final = run.finalize_cut_points(data, refined, logs, media)
+                    import llm_config
+                    import proofread
+                    with mock.patch.object(proofread, "Server", _SeamServer), \
+                            mock.patch.object(llm_config, "pick", lambda *a, **k: "stand-in.gguf"):
+                        final, cut_final = run.finalize_cut_points(data, refined, logs, media)
                 finally:
                     run.close()
                 out.append({
-                    "fn": "chain", "speech_track": speech_track, "keep_ratio": keep_ratio,
+                    "fn": "chain", "seam": seam, "speech_track": speech_track, "keep_ratio": keep_ratio,
                     "tracks": tracks, "seed": seed, "index": data,
                     "selected": run.selected_tracks(data),
                     "editor": [list(map(float, span)) for span in editor],
