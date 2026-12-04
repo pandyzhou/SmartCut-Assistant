@@ -126,15 +126,21 @@ static int RunBridge(string[] options)
     BridgeHost host;
     try
     {
-        IPythonWorker? worker = null;
+        string bridgeHome = Path.GetFullPath(home);
+        // Every panel route runs in C#; only the full smart edit can still go to Python (--python-edit).
+        Action<Action<Dictionary<string, object?>>> smartEdit;
         if (dotnetEdit)
         {
-            string bridgeHome = Path.GetFullPath(home);
-            var pythonWorker = new PythonWorker(bridgeHome, python ?? BridgeHost.DefaultPython(bridgeHome), runScript);
             // Model download messages go to the panel's job log like every other step.
-            worker = new SmartEditOverride(pythonWorker, emit => PremiereSmartEdit.Run(
-                bridgeHome, () => Recognizer(bridgeHome, line => emit(new Dictionary<string, object?> { ["log"] = line })), emit));
+            smartEdit = emit => PremiereSmartEdit.Run(
+                bridgeHome, () => Recognizer(bridgeHome, line => emit(new Dictionary<string, object?> { ["log"] = line })), emit);
         }
+        else
+        {
+            var pythonWorker = new PythonWorker(bridgeHome, python ?? BridgeHost.DefaultPython(bridgeHome), runScript);
+            smartEdit = pythonWorker.RunSmartEdit;
+        }
+        IPythonWorker worker = new SmartCut.Cli.NativeBridgeWorker(bridgeHome, log => Recognizer(bridgeHome, log), smartEdit);
         host = BridgeHost.Start(new BridgeOptions(home, port, python, runScript, Worker: worker));
     }
     catch (SocketException ex)

@@ -238,7 +238,7 @@ public static class Analyzer
     }
 
     /// <summary>One track through the recogniser, long segments split at word gaps (index.transcribe's loop).</summary>
-    private static List<(double Start, double End, string Text)> Recognize(ISpeechRecognizer recognizer, float[] audio,
+    public static List<(double Start, double End, string Text)> Recognize(ISpeechRecognizer recognizer, float[] audio,
         Dictionary<string, object?> profile, List<long> tracks, List<Dictionary<string, object?>> evidence, Action<string> log,
         CancellationToken cancel)
     {

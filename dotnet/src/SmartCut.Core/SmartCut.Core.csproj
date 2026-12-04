@@ -16,6 +16,8 @@
   <ItemGroup>
     <!-- OpenCC dictionaries (Apache-2.0, see OpenCC/NOTICE.txt and OpenCC/LICENSE.txt). -->
     <EmbeddedResource Include="OpenCC\ST*.txt;OpenCC\TS*.txt" LogicalName="SmartCut.Core.OpenCC.%(Filename)%(Extension)" />
+    <!-- pypinyin 0.55.0's character readings (MIT), for proofreading's same-sound check. -->
+    <EmbeddedResource Include="Resources\pinyin.txt.gz" LogicalName="SmartCut.Core.pinyin.txt.gz" />
   </ItemGroup>
 
 </Project>
