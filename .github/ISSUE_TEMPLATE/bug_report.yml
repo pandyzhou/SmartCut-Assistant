@@ -17,7 +17,7 @@ body:
     id: environment
     attributes:
       label: 环境
-      description: Windows、Premiere、Python/EXE、本地模型或 API
+      description: Windows、Premiere、SmartCut 版本、本地模型或 API
     validations:
       required: true
   - type: textarea
