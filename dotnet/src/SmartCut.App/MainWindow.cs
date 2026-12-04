@@ -41,6 +41,7 @@ public sealed class MainWindow : Window
     private readonly TextBox _outDir = new();
     private readonly TextBlock _outHint = Ui.Hint("");
     private readonly CheckBox _xml = new() { Content = "另存一份 PR 时间轴（FCP7 XML，可在 Premiere 里“导入”）" };
+    private readonly CheckBox _burn = new() { Content = "把字幕烧进画面（硬字幕；旁挂字幕照常生成）" };
     private readonly Button _start = new() { Content = "开始剪辑", IsDefault = true, MinWidth = 110 };
     private readonly Button _stop = new() { Content = "停止", IsEnabled = false };
     private readonly Button _reveal = new() { Content = "打开成片位置", IsEnabled = false };
@@ -71,6 +72,7 @@ public sealed class MainWindow : Window
         _keep.Value = CutStrength.Percent(settings.KeepRatio);
         _tracks = settings.Tracks;
         (settings.MixTracks ? _mix : _separate).IsChecked = true;
+        _burn.IsChecked = PyObj.Str(settings["burn_subs"] ?? "0") is "1" or "true" or "True";
         _outDir.Text = settings.Text("out_autocut");
         _outDir.PlaceholderText = "留空 = " + Path.Combine(_workRoot, "导出", "<素材名>");
 
@@ -164,6 +166,7 @@ public sealed class MainWindow : Window
         form.Children.Add(Ui.Row("导出到", outRow));
         form.Children.Add(Ui.Row("", _outHint));
         form.Children.Add(Ui.Row("", _xml));
+        form.Children.Add(Ui.Row("", _burn));
 
         var buttons = Ui.Horizontal(_start, _stop, _reveal);
         buttons.Margin = new Thickness(0, 10, 0, 6);
@@ -328,7 +331,8 @@ public sealed class MainWindow : Window
             _tracks,
             _mix.IsChecked == true,
             (_outDir.Text ?? "").Trim(),
-            _xml.IsChecked == true);
+            _xml.IsChecked == true,
+            _burn.IsChecked == true);
 
         _running = new CancellationTokenSource();
         CancellationToken cancel = _running.Token;

@@ -14,7 +14,8 @@ public sealed record DesktopRequest(
     IReadOnlyList<int>? Tracks,
     bool MixTracks,
     string OutDirSetting,
-    bool ExportXml);
+    bool ExportXml,
+    bool BurnSubs = false);
 
 public sealed record DesktopResult(string Video, string? Subtitles, string? Xml, string Report, double Minutes, string OutputDir);
 
@@ -33,6 +34,7 @@ public static class DesktopJob
         settings.Tracks = request.Tracks;
         settings.MixTracks = request.MixTracks;
         settings["out_autocut"] = request.OutDirSetting.Trim();
+        settings["burn_subs"] = request.BurnSubs ? "1" : "0";
         settings.Save();
         return settings;
     }
@@ -53,6 +55,7 @@ public static class DesktopJob
         Mode = request.Mode,
         Tracks = request.Tracks?.Select(t => t - 1).ToList(),
         MixTracks = request.MixTracks,
+        BurnSubs = request.BurnSubs,
     };
 
     /// <summary>

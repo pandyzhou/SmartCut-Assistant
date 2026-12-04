@@ -177,7 +177,9 @@ public static class Renderer
         CancellationToken cancel = default,
         IReadOnlyList<Seam>? seams = null,
         IReadOnlyDictionary<string, object?>? transition = null,
-        IReadOnlyList<Interval>? words = null)
+        IReadOnlyList<Interval>? words = null,
+        IReadOnlyList<Caption>? burnCaptions = null,
+        IReadOnlyDictionary<string, object?>? burnStyle = null)
     {
         if (spans.Count == 0)
         {
@@ -238,9 +240,30 @@ public static class Renderer
                 }
                 string temporary = Path.Combine(work, "p00000.mp4");
                 string progressPath = Path.Combine(work, "single_progress.txt");
+                string? timelineAss = null;
+                if (burnCaptions is not null)
+                {
+                    try
+                    {
+                        Dictionary<string, object?> style = BurnStyle(burnStyle, size, null);
+                        var (mapped, _) = Remap.RemapSegments(burnCaptions, timeline);
+                        if (mapped.Count > 0)
+                        {
+                            string assPath = Path.Combine(work, "timeline.ass");
+                            AssFile.Write(assPath, mapped, style, size.Width, size.Height);
+                            timelineAss = AssArgument(assPath);
+                            log?.Invoke($"字幕：{mapped.Count} 条按完整成片时间轴一次烧入");
+                        }
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        log?.Invoke("单输入字幕没烧进去（不影响出片）：" + (ex.Message.Length > 100 ? ex.Message[..100] : ex.Message));
+                        timelineAss = null;
+                    }
+                }
                 (List<string> command, duration) = RenderCommand.SingleSelectTimeline(
                     ffmpeg, source, pieces, temporary, render, fps, scale, size, () => NvencWorks(ffmpeg),
-                    lanes, null, trackKinds, stemTemps, progressPath);
+                    lanes, timelineAss, trackKinds, stemTemps, progressPath);
                 var (scripted, graph) = RenderCommand.WithFilterScript(command, Path.Combine(work, "timeline_filter.txt"));
                 File.WriteAllText(Path.Combine(work, "timeline_filter.txt"), graph, new UTF8Encoding(false));
                 string encoder = scripted.Contains("h264_nvenc") ? "NVENC" : "libx264";
@@ -268,7 +291,42 @@ public static class Renderer
             }
             else
             {
-                duration = RenderSegmented(ffmpeg, source, pieces, work, outputFull, render, fps, scale, lanes, trackKinds, log, progress, cancel);
+                Dictionary<int, string> pieceAss = [];
+                if (burnCaptions is not null)
+                {
+                    try
+                    {
+                        Dictionary<string, object?> style = BurnStyle(burnStyle, size, log);
+                        var mediaPieces = Enumerable.Range(0, pieces.Count).Where(i => pieces[i] is not ChapterPiece).ToList();
+                        if (mediaPieces.Count != timeline.Count)
+                        {
+                            throw new InvalidOperationException($"subtitle timeline/piece mismatch: {timeline.Count} source rows for {mediaPieces.Count} media pieces");
+                        }
+                        for (int k = 0; k < mediaPieces.Count; k++)
+                        {
+                            int pieceIndex = mediaPieces[k];
+                            if (pieces[pieceIndex] is not TrimPiece)
+                            {
+                                continue; // crossfade bridges are not burned: half a second is not worth it
+                            }
+                            var (local, _) = Remap.RemapSegments(burnCaptions, [new Remap.TimelineRow(0.0, timeline[k].SourceStart, timeline[k].Duration)]);
+                            if (local.Count == 0)
+                            {
+                                continue;
+                            }
+                            string assPath = Path.Combine(work, $"s{pieceIndex:00000}.ass");
+                            AssFile.Write(assPath, local, style, size.Width, size.Height);
+                            pieceAss[pieceIndex] = AssArgument(assPath);
+                        }
+                        log?.Invoke($"字幕：{pieceAss.Count} 段里有台词，按成片时间轴烧进画面");
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        log?.Invoke("字幕没烧进去（不影响出片）：" + (ex.Message.Length > 100 ? ex.Message[..100] : ex.Message));
+                        pieceAss = [];
+                    }
+                }
+                duration = RenderSegmented(ffmpeg, source, pieces, work, outputFull, render, fps, scale, lanes, trackKinds, log, progress, cancel, pieceAss);
                 if (exportStems && timeline.Count > 0)
                 {
                     ExportStems(ffmpeg, source, timeline, lanes, stemDir, stems, log, cancel);
@@ -460,10 +518,48 @@ public static class Renderer
     /// after a pause, and at once without GPU decoding if that is what failed), then joined by
     /// stream copy. Returns the output length.
     /// </summary>
+    /// <summary>The ass filter's argument for an absolute file: forward slashes, escaped colons, quoted.</summary>
+    private static string AssArgument(string path) => "'" + path.Replace('\\', '/').Replace(":", "\\:") + "'";
+
+    /// <summary>
+    /// The caption style for burning at the output size: sizes scaled from 1080p, and a CJK font
+    /// of this machine when the style's font is not installed (libass would draw boxes).
+    /// </summary>
+    private static Dictionary<string, object?> BurnStyle(IReadOnlyDictionary<string, object?>? style, (int Width, int Height) size, Action<string>? log)
+    {
+        var result = new Dictionary<string, object?>(style ?? new Dictionary<string, object?>());
+        double ratio = size.Height / 1080.0;
+        if (Math.Abs(ratio - 1.0) > 0.01)
+        {
+            foreach (string key in new[] { "size", "margin_v", "outline", "shadow" })
+            {
+                if (result.GetValueOrDefault(key) is (long or double) and var value && value is not bool)
+                {
+                    result[key] = (long)Math.Max(1, (int)Math.Round(PyObj.Float(value)!.Value * ratio, MidpointRounding.ToEven));
+                }
+            }
+        }
+        try
+        {
+            string font = PyObj.Truthy(result.GetValueOrDefault("font")) ? PyObj.Str(result["font"]) : "";
+            if (!SystemFonts.Exists(font))
+            {
+                string fallback = SystemFonts.Default();
+                result["font"] = fallback.Length > 0 ? fallback : result.GetValueOrDefault("font");
+                log?.Invoke("字幕字体本机没有，改用 " + PyObj.Str(result["font"]));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+        return result;
+    }
+
     private static double RenderSegmented(
         string ffmpeg, string source, IReadOnlyList<RenderPiece> pieces, string work, string output,
         IReadOnlyDictionary<string, object?> render, int fps, string scale, IReadOnlyList<int> lanes,
-        IReadOnlyDictionary<string, object?>? trackKinds, Action<string>? log, Action<double>? progress, CancellationToken cancel)
+        IReadOnlyDictionary<string, object?>? trackKinds, Action<string>? log, Action<double>? progress, CancellationToken cancel,
+        IReadOnlyDictionary<int, string>? pieceAss = null)
     {
         IReadOnlyList<string> hw = FrameGrabber.HwaccelArgs(ffmpeg);
         object? retriesValue = render.GetValueOrDefault("retries");
@@ -481,7 +577,7 @@ public static class Renderer
             {
                 RenderPiece piece = pieces[index];
                 var (command, length) = SegmentCommand.Piece(ffmpeg, source, piece, files[index], render, fps, scale, lanes,
-                    () => NvencWorks(ffmpeg), hw, null, trackKinds);
+                    () => NvencWorks(ffmpeg), hw, pieceAss?.GetValueOrDefault(index), trackKinds);
                 string lastError = "";
                 bool done = false;
                 for (int attempt = 0; attempt <= retries && !done; attempt++)

@@ -1,6 +1,7 @@
 using System.Text;
 using SmartCut.Analyze;
 using SmartCut.Core;
+using SmartCut.Core.Editing;
 using SmartCut.Core.Asr;
 using SmartCut.Core.Premiere;
 using SmartCut.Core.Subtitles;

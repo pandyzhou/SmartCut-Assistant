@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using SmartCut.Core;
+using SmartCut.Core.Editing;
 using SmartCut.Core.Analysis;
 using SmartCut.Core.Premiere;
 

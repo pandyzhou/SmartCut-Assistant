@@ -8,6 +8,7 @@ using SmartCut.Core.Asr;
 using SmartCut.Core.Editing;
 using SmartCut.Core.Premiere;
 using SmartCut.Core.Settings;
+using SmartCut.Core.Subtitles;
 using SmartCut.Media;
 
 namespace SmartCut.Pipeline;
@@ -60,6 +61,9 @@ public sealed record CutOptions
 
     /// <summary>Mix BGM from the library (conf\bgm.json) under the video; null: conf\settings.json bgm (default on).</summary>
     public bool? UseBgm { get; init; }
+
+    /// <summary>Burn the captions into the picture (null: settings.json burn_subs).</summary>
+    public bool? BurnSubs { get; init; }
 
     public string? TaskId { get; init; }
 }
@@ -502,11 +506,55 @@ public sealed class CutPipeline(
         Log("⑦ 渲染器：输出成片、字幕时间线和音频混合…");
         var delivery = new DeliveryReview(options.Home, ffmpeg, edit, edit.TaskId.Length > 0 ? edit.TaskId : Stem, Log, cancel);
         delivery.AuditTracks(edit.Spans);
+        string renderSource = Source;
+        Dictionary<string, object?> memoryConfig = DirectorMemoryConfig.Load(options.Home);
+        if (PyObj.Truthy(memoryConfig.GetValueOrDefault("game_audio_enabled", false)))
+        {
+            try
+            {
+                string original = edit.Index.Source.Length > 0 && File.Exists(edit.Index.Source) ? edit.Index.Source : Source;
+                string cached = GameAudio.CachePath(edit.IndexDir, original);
+                if (!File.Exists(cached) || new FileInfo(cached).Length <= 0)
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(cached)!);
+                    Log("   游戏轨处理：在原始音轨上压音效（混音前）…");
+                    object? trackValue = memoryConfig.GetValueOrDefault("game_audio_track");
+                    int track = PyObj.Truthy(trackValue) ? (int)(PyObj.Float(trackValue) ?? 1) : 1;
+                    var spans = GameAudio.Suppress(original, cached, ffmpeg, track, cancel);
+                    Log($"   游戏轨处理：{spans.Count} 段音效已压，人声轨未动");
+                }
+                else
+                {
+                    Log("   游戏轨处理：复用已处理源片");
+                }
+                renderSource = cached;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                (edit.Logs as List<string>)?.Add("   游戏轨处理跳过：" + CutSteps.Cut(ex.Message, 80));
+                Log("      游戏轨处理跳过：" + CutSteps.Cut(ex.Message, 80));
+                renderSource = Source;
+            }
+        }
         var render = (Dictionary<string, object?>)edit.Conf["render"]!;
         MediaInfo media = MediaProbe.Probe(Source, ffmpeg);
         var transition = edit.Conf.GetValueOrDefault("transition") as Dictionary<string, object?> ?? new Dictionary<string, object?>();
-        RenderResult result = Renderer.Render(Source, edit.Spans, video, render, ffmpeg, Tracks, edit.Index.TrackKinds, media, Log, progress, cancel,
-            edit.Seams, transition, edit.Index.EvidenceWordTimes());
+        bool burn = options.BurnSubs ?? PyObj.Str(_settings["burn_subs"] ?? "0") is "1" or "true" or "True";
+        List<Caption>? burnCaptions = null;
+        if (burn)
+        {
+            burnCaptions = [];
+            foreach (object? item in PyObj.Items(edit.Index.Data.GetValueOrDefault("segments")))
+            {
+                IReadOnlyList<object?> seg = PyObj.Items(item);
+                if (seg.Count >= 2 && PyObj.Float(seg[0]) is double a && PyObj.Float(seg[1]) is double b)
+                {
+                    burnCaptions.Add(new Caption(a, b, seg.Count > 2 && PyObj.Truthy(seg[2]) ? PyObj.Str(seg[2]) : ""));
+                }
+            }
+        }
+        RenderResult result = Renderer.Render(renderSource, edit.Spans, video, render, ffmpeg, Tracks, edit.Index.TrackKinds, media, Log, progress, cancel,
+            edit.Seams, transition, edit.Index.EvidenceWordTimes(), burnCaptions, burn ? SubtitleFiles.LoadStyle(options.Home) : null);
         if (!File.Exists(result.Output) || new FileInfo(result.Output).Length <= 0)
         {
             throw new InvalidOperationException("出片流程返回成功，但没有生成有效文件：" + result.Output);
