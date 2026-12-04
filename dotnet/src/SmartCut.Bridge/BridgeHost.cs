@@ -46,9 +46,6 @@ public sealed class BridgeHost : IDisposable
         host.StartHotkeys();
         return host;
     }
-        }
-        return "python";
-    }
 
     private void StartHotkeys()
     {

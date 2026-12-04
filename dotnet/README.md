@@ -1,6 +1,6 @@
 # SmartCut 的 C# 版本
 
-这里是把 SmartCut 从 Python 逐步迁到 C#（.NET 10）的代码。仓库根目录的 Python 版本照常工作；C# 一块一块接管，每一步软件都能用。
+SmartCut 的全部代码（C#，.NET 10）。原来的 Python 版按阶段一块一块移植过来，最后在第 6 期整个删除；下面各节记录每一块对应原来哪个 Python 模块、怎样验证一致，以及和 Python 版不同的地方。
 
 ## 目录
 
@@ -15,12 +15,11 @@
 | `src/SmartCut.Pipeline` | 剪辑流水线：模型或规则初剪、边界精修、切点定稿、出片、字幕、PR 智能剪辑 |
 | `src/SmartCut.Cli` | `smartcut.exe` 命令行入口 |
 | `src/SmartCut.App` | `SmartCutApp.exe` 桌面界面（Avalonia，界面全部用代码搭，不用 XAML） |
-| `tools/AsrSpike` | 语音识别引擎对比工具（不进主解决方案，只在 `asr-spike` 工作流里编译） |
-| `tests/SmartCut.Tests` | xUnit 测试；golden 测试拿 Python 的实际输出逐项对照 |
+| `tests/SmartCut.Tests` | xUnit 测试；golden 测试拿 Python 版最后一次的实际输出逐项对照 |
 
 ## 编译和测试只在 GitHub Actions 里做
 
-工作流 `.github/workflows/dotnet.yml` 分两步，都不需要 Python：
+工作流 `.github/workflows/dotnet.yml` 分两步：
 
 1. **test**：编译解决方案，运行测试，和仓库里的 golden 数据逐项比对；
 2. **publish**：发布自包含的单文件 `smartcut.exe` 和 `SmartCutApp.exe`（win-x64），在运行页面的 artifact 里下载。
@@ -31,23 +30,21 @@
 
 ## golden 测试
 
-`tools/golden/g_<模块>.py` 调用 Python 函数，记录输入和输出；C# 测试读这些 JSON，用同样的输入调用移植后的代码，要求结果完全相同（浮点数按位比较）。
+迁移期间，每个模块都有一个 `tools/golden/g_<模块>.py` 调用 Python 函数，记录输入和输出；C# 测试读这些 JSON，用同样的输入调用移植后的代码，要求结果完全相同（浮点数按位比较，个别 float32 运算允许末位差异，见各节）。
 
-这些 JSON 和生成它们时用的测试媒体固定在 `tests/SmartCut.Tests/Golden/` 里，dotnet 工作流直接读，不运行 Python。
+Python 版删除前最后一次的输出和生成它们时用的测试媒体固定在 `tests/SmartCut.Tests/Golden/`（`fcpxml.json` 在 `Fixed/`）里，C# 继续对照这份固定数据。生成脚本随 Python 版一起删除，要看某组数据是怎么生成的，翻 git 历史里删除前的 `tools/golden/`。
 
-Python 版还在仓库里的这段时间，`ci.yml` 的 **reference** 任务会再跑一遍：现场运行 `tools/golden/run_all.py`，让 C# 对照这份新数据，并打开那几个把 C# 结果交给真实 Python 代码检查的测试（设了 `SMARTCUT_PYTHON` 才运行）。要更新 `Golden/` 里的数据，把这个任务的 `golden` artifact 下载下来覆盖进去。
-
-Python 模块被 C# 完全接管并删除后，它最后一次的输出冻结在 `tests/SmartCut.Tests/Fixed/` 里，C# 继续对照这份固定数据（目前有 `fcpxml.json`，来自已删除的 `export_xml.py`）。
+改动有意让输出和这份数据不同时，在测试里写明原因，或者更新 JSON 里对应的期望值并在提交说明里交代。
 
 ## Premiere 桥（阶段 2）
 
 `smartcut.exe bridge` 替代 `sync_server.py`，接口完全相同，PR 面板和 host.jsx 不用改：
 
-- 会话文件、令牌校验、来源检查、音轨设置、序列接收、请求日志、F9 热键由 C# 处理；智能剪辑任务的状态、日志、指纹冻结和交付核对也在 C# 里；
-- 转写、旧的单步 AI 剪辑、发按键、点时间轴，以及智能剪辑的实际计算，暂时由 `bridge_worker.py` 在 Python 里完成，每个请求一个子进程；
-- `bin\smartcut\smartcut.exe`（或 `SMARTCUT_BRIDGE_EXE` 指定的路径）存在时，SmartCut 启动就用 C# 桥；找不到或起不来时自动退回 Python 桥。设环境变量 `SMARTCUT_BRIDGE=python` 可以强制用 Python 桥。
+- 会话文件、令牌校验、来源检查、音轨设置、序列接收、请求日志、F9 热键；智能剪辑任务的状态、日志、指纹冻结和交付核对；
+- 面板的转写、单步 AI 剪辑、发按键、点时间轴（`Cli.NativeBridgeWorker`，见第 5 期）和完整智能剪辑（`Pipeline.PremiereSmartEdit`）；
+- 桌面程序 `SmartCutApp.exe` 打开时自己启动桥（`smartcut.exe bridge --parent-pid <桌面程序>`，找 `SMARTCUT_BRIDGE_EXE`、程序旁边、`bin\smartcut\`），关掉桌面程序桥也退出；端口已被另一个 SmartCut 占用时新桥直接退出。
 
-CI 里有一个对拍测试：同时启动 `sync_server.py` 和 C# 桥，发同一组请求，要求状态码、响应头、JSON 和写出的文件完全一致。
+Python 版还在时，CI 里有一个对拍测试：同时启动 `sync_server.py` 和 C# 桥，发同一组请求，状态码、响应头、JSON 和写出的文件都完全一致；现在由 `BridgeTests` 等契约测试守住这些行为。
 
 ## 发布（阶段 7）
 
@@ -61,7 +58,7 @@ CI 里有一个对拍测试：同时启动 `sync_server.py` 和 C# 桥，发同�
 
 在 Actions 页面手动运行 release 工作流（填一个版本号）只打包成 artifact，不发布。
 
-Python 版的默认值也随这一阶段切换：`bin\smartcut\smartcut.exe` 在时，Premiere 桥、素材分析和面板的完整智能剪辑默认走 C#，找不到或失败时自动退回 Python（`SMARTCUT_BRIDGE` / `SMARTCUT_ANALYZE` / `SMARTCUT_SMART_EDIT` 设成 `python` 可强制用 Python）。已被 C# 接管、又没有别的代码引用的 Python 模块删除：目前只有 `export_xml.py`。其余模块仍是 Python 版的退路或还被别的 Python 代码用到，暂时保留。
+安装包里只有 C# 程序、`conf\`、`kb\`（字幕校对的术语库）和 PR 面板，不含 Python。
 
 ## 大模型层（阶段 6）
 
@@ -77,7 +74,7 @@ Python 版的默认值也随这一阶段切换：`bin\smartcut\smartcut.exe` 在
 
 和 Python 版的区别：
 
-- 暂不移植：关键帧的文字识别（RapidOCR）和逐轨听觉标签，提示词里每个事件写“未取得逐轨标签”；画面跳变只读 `shot_cuts.json` 缓存（Python 剪过一次才有），没有就只按停顿分章；编剧、导演等其他岗位还没接 API。
+- 暂不移植：关键帧的文字识别（RapidOCR）和逐轨听觉标签，提示词里每个事件写“未取得逐轨标签”；画面跳变只读 `shot_cuts.json` 缓存（转场阶段写出，剪过一次才有），没有就只按停顿分章。
 - 索引新鲜度现在也比较大模型后端签名（`index.index_freshness` 的 `ai_backend_changed`），换了 API 账号或模型会重建索引，和 Python 一样。
 
 golden 测试：`g_llm.py` 覆盖合同判定和规范化输出、调用方识别、角色提示、接口地址、脱敏、校对规则、后端签名和设置读取；`g_model_editor.py` 让一个按种子出题的假模型回答 13 组素材（事件 ID、区间、自由秒数、坏 JSON、越权和未知 ID），C# 回放同样的回答，提问内容、日志、审计记录和保留时间轴都要逐字相同。
@@ -96,7 +93,7 @@ golden 测试 `g_script_writer.py`：14 组事件时间轴（乱序、重叠、�
 
 和 Python 的一处区别：模型的回答里没有“摘要”这一行时，Python 会因为类型错误中断，C# 把它当成空摘要继续。
 
-## 导演审片（多智能体迁移第 3 期，进行中）
+## 导演审片（多智能体迁移第 3 期）
 
 游戏实况模式、索引完整时，边界精修和切点定稿之间多了“⑤ 导演”，按 Python 的导演流程走：文字审稿 → 复听修复 → 文字和听觉互相触发的自动续审（最多三轮）→ 切点定稿 → 在同一版定稿时间轴上再审文字和听觉，直到两者都不再改动（最多三轮，同一版不审两次）→ 汇总多模态结论 → 审批。
 
@@ -115,7 +112,24 @@ golden 测试 `g_script_writer.py`：14 组事件时间轴（乱序、重叠、�
 
 golden 测试：`g_director_text.py`（16 份随机索引的阶段标签、软预算、章节故事链、句子兜底分，48 次审稿、32 次重建、32 次局部返工）；`g_director_audio.py`（复听窗口、30 次逐轨波形检查、17 次汇总、6 组台账回放、返工辅助函数）；`g_director_loop.py`（在合成音轨上连续两次调用 Python 真实的 `direct_audio_rework`，时间轴、报告、修复、日志、锚点和台账快照逐项对上；波形指标允许 float32 末位差异）。
 
-和 Python 的区别：章节里每句都是重录信号时，Python 选章节末句会因为空列表报错中断导演，C# 跳过这个锚点继续；Python 的审批在导演、转场、渲染三个阶段各查一次（降级时日志重复三遍），C# 在导演结束时查一次。还没做（本期后续步骤）：视觉导演（汇总暂时不要求画面证据）、长期记忆和经验学习、模型辅助的接缝重选。
+**视觉导演**（`visual_critic` → `Core.Editing.VisualCritic`，抽帧在 `Pipeline.VisualReview`）：
+
+8. 每个接缝两侧和成片首尾取帧（接缝和首尾用精确时间点，其余用 2 帧/秒的网格），384 宽、FFmpeg 的 area 缩放；灰度、INTER_AREA 缩小、Canny 边缘和 HSV 直方图按 OpenCV 的整数算法逐步照搬，比较亮度、边缘、颜色跳变，查黑屏或空白帧和跨接缝的重复画面；
+9. 结论作为“visual”问题进入台账和多模态汇总。
+
+**长期记忆和经验学习**（`director_memory_store`、`autopilot` 的记忆部分 → `Pipeline.DirectorMemoryStore`、`Pipeline.DirectorLearning`）：
+
+10. SQLite 库（Microsoft.Data.Sqlite），位置和开关按 `conf/director_memory.json`（`Core.Settings.DirectorMemoryConfig`），表结构、观察记录、强化、关系和生命周期和 Python 相同，同一个库两边都能读；
+11. 每次导演开始前按素材和模式取出经验，编成指导（听觉守护的阈值、要重点复听的切口）交给听觉导演；结束后写复盘，把这次确认的问题和修复记下来，渲染失败的经验也会匹配回来。
+
+**模型辅助的接缝重选**（`seam_picker`、`longchain` → `Core.Editing.SeamPicker`，模型在 `Pipeline.SeamModel`）：
+
+12. 切点定稿时，每个切口在附近找候选点（电平谷底、音色和波形形状的连续性、句子边缘），把切口前后的台词和文字标记交给导演模型（AI API 的 director 角色，否则本地模型）挑一个，按 0.5 的最低分接受；去掉静音之后不问模型再挑一次（最低分 0.3）；
+13. 剪辑计划的 `cut_final` 记下移动、退回和被语义否决的切口数，以及越过保护区的数量。
+
+golden 测试另有：`g_visual.py`（按配方生成的合成画面上逐帧特征、距离和完整审片）、`g_memory.py`（记忆库的每个操作、指导编译、复盘和学习，时钟固定）、`g_seam.py`（候选、轴向评分、谷底吸附、长链提问和判定）以及 `g_pipeline.py` 里开了接缝重选的流水线用例。
+
+和 Python 的区别：章节里每句都是重录信号时，Python 选章节末句会因为空列表报错中断导演，C# 跳过这个锚点继续；Python 的审批在导演、转场、渲染三个阶段各查一次（降级时日志重复三遍），C# 在导演结束时查一次。没有移植视觉大模型复核（VLM）：画面只按上面的确定性指标判断。接缝重选不复用剪辑师已经打开的模型，单独打开导演模型。
 
 ## 转场和接缝（多智能体迁移第 2 期）
 
@@ -137,7 +151,45 @@ golden 测试 `g_transitions.py`：43 组直方图距离（OpenCV 的 HSV 换算
 
 golden 测试 `g_finish.py`：ASS 的时间码、颜色和 6 份完整文件逐字节相同；57 组种子选曲；8 组每秒电平和 5 种窗口长度；6 组音量拉平、谷底吸附和转场凹陷（float32 误差内）；5 组完整的循环生成（16 位采样最多差 2）；10 条混音命令。
 
-和 Python 的区别：Python 先把帧存成 JPEG 再用 OpenCV 读，C# 让 FFmpeg 直接给原始 BGR 像素，没有 JPEG 压缩这一步，所以实际素材上的直方图距离会有很小的差别；预检里的 FFT 和 numpy 相差在舍入误差内；BGM 的 float32 运算顺序和 numpy 不完全一样，采样可能差一两个单位。C# 还没有导演，所以没有导演指令。烧字幕（`burn_subs`，默认关）还没移植：Python 会先在本机字体里找能显示中文的字体，这部分留到后面。
+和 Python 的区别：Python 先把帧存成 JPEG 再用 OpenCV 读，C# 让 FFmpeg 直接给原始 BGR 像素，没有 JPEG 压缩这一步，所以实际素材上的直方图距离会有很小的差别；预检里的 FFT 和 numpy 相差在舍入误差内；BGM 的 float32 运算顺序和 numpy 不完全一样，采样可能差一两个单位。导演（第 3 期）给出的转场指令照样交给转场判断。
+
+**烧字幕**（`burn_subs`，默认关；桌面界面上有“把字幕烧进画面”）：`Core.Subtitles.SystemFonts` 读本机字体的名字表，`subtitle_style.json` 里的字体不存在或显示不了中文时换成一个能显示中文的系统字体；字号、描边按 1080p 换算到成片分辨率。单输入时间轴时整片写一份 `timeline.ass` 交给 FFmpeg 的 `ass` 滤镜，逐段渲染时每段写一份自己的 ASS。
+
+**游戏声压低**（`game_audio.py` → `Pipeline.GameAudio`）：`conf/director_memory.json` 的 `game_audio_enabled` 打开时（默认关），混音前只在游戏轨（`game_audio_track`，默认第 1 条）上把高于 −45 dB 的音效段压低 18 dB（35 毫秒渐变），人声轨不动；结果是素材的一份中间副本，按素材缓存。
+
+## 成片复审和逐轨审核（多智能体迁移第 4 期）
+
+出片之后、混 BGM 之前多了交付审核（`Pipeline.DeliveryReview`），顺序和 Python 的 `render()` 收尾相同：
+
+1. **逐轨审核**（`track_audit` → `Core.Editing.TrackAudit`）：混音前每条选中音轨单独查，说话轨查能量断崖又马上回来（切进了字里），其他轨查高出中位电平的突刺，每个问题都归到一条轨上；`paragraph_qc`（`Core.Editing.ParagraphQc`）检查段落是否被切得只剩半句；
+2. **成片复审**（`rendered_output_qc` → `Core.Editing.RenderedQc`，探测和解码在 `Pipeline.RenderedReview`）：用 ffprobe 核对成片时长、音视频流，按时间轴挑复审节点，在成片上重新听每个接缝前后的窗口，查切进字里的接缝、半句、电平突变，再加上接缝画面检查；
+3. **接缝连续性**（`seam_continuity` → `Core.Editing.SeamContinuity`）：每个接缝的声音和画面连续性打分并汇总；
+4. **坐标回执**（`coords_report` → `Core.Editing.CoordsReport`）：按 `conf/coords_matrix.json` 判定每个接缝和片尾，写 `索引/<素材>/coords_report.json`，给出通过与否；
+5. 不通过时默认降级继续（日志写明），`director_strict` 时停止交付；混 BGM 之后再复审一次。结果写进剪辑报告和 `<名字>_自动任务.md`。
+
+golden 测试 `g_render_qc.py`：时间轴行、节点挑选、字边界接缝、半句、窗口电平、画面发现、报告收尾、接缝评分、坐标回执和判定矩阵。
+
+和 Python 的区别：`coords_report` 给模型看的时间轴和收件箱文档、安全边、轴向快照和画面补充信息没有移植；BGM 不再依赖 `rendered_review_enabled`（Python 只在打开成片复审时才混 BGM）。
+
+## 桥接收尾和字幕校对（多智能体迁移第 5 期）
+
+原来由 `bridge_worker.py` 在 Python 子进程里做的面板请求全部移到 C#（`Cli.NativeBridgeWorker`、`Pipeline.PrRoutes`）：
+
+- `/view`：读面板发来的序列，配上已有索引和序列字幕缓存，给面板显示（`build_view`），缓存按序列指纹和识别签名判断是否过期；
+- `/timeline`：找最近一次剪好的时间轴（`find_latest`）；
+- `/step`、`/plan`：PR 里的单步 AI 剪辑和整条 AI 剪辑（`pr_engine`），模型用 AI API 的 editor 角色或本地模型；
+- `/transcribe`：独立字幕（`Pipeline.PrTranscription`）。按选中音轨把序列上的片段拼成一条 16 kHz 音轨识别，`Core.Subtitles.CaptionBounds` 把每条字幕的起止移到首尾字附近的波形起落点（最多 0.25 秒），再做上下文校对，写简繁两条字幕轨；
+- `/key`、`/focus`：给 Premiere 发快捷键、点时间轴（`Bridge.PremiereKeys`，Win32 窗口消息和鼠标事件）。
+
+**字幕校对**（`proofread.py` → `Llm.Proofreader`）：术语库 `kb/*.txt` 加用户的 `conf/terms.txt`，按读音（`Core.Pinyin`，拼音表来自 pypinyin 0.55.0，MIT，嵌入为 `Resources/pinyin.txt.gz`）挑出每批字幕可能写错的术语，连同上下文交给模型分批校对；`ProofreadRules` 拒绝改人称、数字、标点和长度的修改。独立字幕经过它。
+
+golden 测试 `g_bridge_routes.py`（重建的工作目录上的 `build_view` / `find_latest`、音轨选择、序列时长、音频拼接、`pr_engine` 的提问和结果）和 `g_proofread.py`（术语库读取、候选挑选、提问、解析、接受规则和完整校对）。
+
+和 Python 的区别：读音候选按每个字的第一个读音，不用 pypinyin 的词组表；本地模型校对走对话接口，不用原始补全；独立字幕没有 faster-whisper 的局部重听修复。
+
+## 删除 Python（第 6 期）
+
+全部 Python 代码、`requirements*.txt`、`ci.yml` / `asr-spike.yml` 工作流、golden 生成脚本和语音识别对比工具都已删除；只有 Python 读的配置（`coords.json`、`cut_value.json`、`editor_model.json`、`settings.example.json`、`spec_manifest.json`、`subtitle_styles.json`）一起删掉。桥不再有 Python 退路（`--python`、`--python-edit` 等选项和 `SMARTCUT_BRIDGE` / `SMARTCUT_ANALYZE` / `SMARTCUT_SMART_EDIT` 开关都没有了），桌面程序自己启动桥。语音识别引擎对比的结论留在 `docs/asr-spike.md`。
 
 ## 桌面界面（阶段 5）
 
@@ -147,7 +199,7 @@ golden 测试 `g_finish.py`：ASS 的时间码、颜色和 6 份完整文件逐�
 - 选择都写回 `conf\settings.json`，字段和 Python 版相同（`keep_ratio`/`cut_level`、`edit_mode`、`autocut_tracks`、`mix_mode`、`out_autocut`）。音轨只存这一处、从 1 数；`smartcut cut` 没给 `--tracks` 时也用它，`mix_mode` 写过时覆盖 `autocut.json` 的 `render.mix_tracks`。
 - 索引放 `工作目录\索引\<素材名>`，和 Python 版、PR 智能剪辑共用。
 - 设置页：大模型提供方、接口地址、API Key、模型名、超时（和 Python 版共用，校验规则相同）；语音识别模型状态和下载；工作目录。
-- API Key 用 Windows DPAPI（当前用户）加密后存在 `llm_api_key_dpapi`，明文 `llm_api_key` 清空。Python 的 `llm_config` 通过新加的 `secret_store.py` 读这份加密值；Python 设置页写的明文 Key 仍然优先。
+- API Key 用 Windows DPAPI（当前用户）加密后存在 `llm_api_key_dpapi`，明文 `llm_api_key` 清空。旧版设置页留下的明文 Key 仍然优先。
 - 本地模型档位（设置页 → “本地模型档位…”）：移植 `llm_models` / `llm_config`。三个档位（Qwen3 4B / 8B / 14B），按魔搭 → Hugging Face → hf-mirror 的顺序下载，`.part` 断点续传且只从开始它的那个源续（换源就重下），大小和 SHA-256 都对才改名；“使用这个”写 `conf\llm.json`，内容和 Python 的 `select_model` 逐字节相同。用 `nvidia-smi` 读显存，推荐“显存需求 + 1 GB”放得下的最大档位，没有 N 卡推荐快速档。比 Python 多两处：SHA-256 不对的 `.part` 直接删掉（续下去也不会对）；已经下完但没来得及改名的 `.part` 直接校验改名，不再发请求。
 - 安装 PR 插件（主界面右上角）：移植 `pr_bridge_installer`。列出当前用户和两个系统 CEP 目录及各自的安装状态，检测已装的 Premiere（注册表和常见目录）；安装时先复制到暂存目录逐文件校验 SHA-256，旧版移到 extensions 外面的 `SmartCut-CEP备份`，切换后再校验一遍，任何一步失败都还原旧版；同一目录加锁防止两个安装同时进行；最后只在当前用户下写 CSXS.8–12 的 `PlayerDebugMode`。Python 的 15 个测试逐条移植，另外让 Python 的 `tree_hashes` 和 C# 对随软件的面板各算一遍哈希比对。
 - 和 Python 版的差别：读设置时不认识的键原样保留（Python 只留字符串值），文件整体替换写入；`%变量%` 展开用 Windows 规则。
@@ -170,13 +222,13 @@ smartcut cut 素材.mkv [--keep 75] [--mode gameplay|general] [--tracks 1,2] [--
 
 每一步都按 `edit_plan` 的格式把剪辑计划写进 `索引/plans/`，哈希和 Python 的算法一致：同样的素材和设置再跑一次，计划文件完全相同。
 
-**PR 面板的一键智能剪辑**：用 C# 桥时，面板的“完整智能剪辑”默认走这条流水线（初剪交给模型，见阶段 6）。返回的保留段、删除区间、按键序列、工程路径和简繁两条字幕轨与 Python 版格式相同，面板和 host.jsx 不用改。设 `SMARTCUT_SMART_EDIT=python`（或 `smartcut bridge --python-edit`）改回 Python 的剪辑流程。
+**PR 面板的一键智能剪辑**：用 C# 桥时，面板的“完整智能剪辑”默认走这条流水线（初剪交给模型，见阶段 6）。返回的保留段、删除区间、按键序列、工程路径和简繁两条字幕轨与 Python 版格式相同，面板和 host.jsx 不用改。
 
 和 Python 版的区别：
 
 - 没有大模型时 C# 只做“留台词、删空段”；Python 没有大模型时的旧规则剪辑（`apply_cut_level`）还依赖剧本、去重和重录裁决，没有移植。有大模型时两边都用模型剪辑师（见阶段 6）；
-- 初剪之后的每一步都是 Python 代码的移植。CI 里有一个集成测试，在测试录音上同时跑 Python 的 `_WorkflowRun.refine_boundaries` / `finalize_cut_points` 和 C# 版，18 种组合（说话轨、保留比例、音轨选择）的结果逐段完全一致；
-- 还没移植（按多智能体迁移的后几期逐步做）：模型辅助的切点重选、导演审片、烧字幕、成片复审、逐轨审核；字幕的局部重听修复和上下文校对（转场、声音胶合、章节卡、接缝音色对齐、ASS、BGM、贯穿底噪见第 2 期）；
+- 初剪之后的每一步都是 Python 代码的移植。golden 数据里有测试录音上 Python 的 `_WorkflowRun.refine_boundaries` / `finalize_cut_points` 结果，18 种组合（说话轨、保留比例、音轨选择）C# 都要逐段完全一致；
+- 导演审片、接缝重选见第 3 期，成片复审和逐轨审核见第 4 期，字幕校对见第 5 期，转场、声音胶合、章节卡、接缝音色对齐、ASS、BGM、贯穿底噪、烧字幕见第 2 期；
 - 渲染时滤镜图写进文件，用 FFmpeg 7.0 起的 `-/filter_complex 文件` 读入（旧的 `-filter_complex_script` 在 `installer.py` 固定的 FFmpeg 版本里已经删掉）。FFmpeg 参数和 Python 逐字相同；区别只是 Python 会先试一下当前 FFmpeg（`ffmpeg_filter_script.py`），PATH 上 7.0 以前的老版本仍用旧写法，C# 只用固定构建，不试。
 
 | Python | C# |
@@ -202,21 +254,26 @@ smartcut cut 素材.mkv [--keep 75] [--mode gameplay|general] [--tracks 1,2] [--
 | `director_multimodal`（复听窗口、逐轨波形检查、证据汇总） | `Core.Editing.DirectorMultimodal` |
 | `director_issue_ledger` | `Core.Editing.DirectorIssueLedger` |
 | `_WorkflowRun.audio_review` / `direct_audio_rework` / `observe_audio_issues` / `audio_boundary_anchors` / `report_director_issues`，`apply_boundary_findings` / `settle_audio_reports` / `prepare_visual_report` / `audio_issue_key` | `Pipeline.AudioDirector`、`Core.Editing.AudioRework` |
+| `visual_critic`、视觉审片的抽帧 | `Core.Editing.VisualCritic`、`Pipeline.VisualReview` |
+| `director_memory_store`、`memory_config`、导演的经验指导和复盘 | `Pipeline.DirectorMemoryStore`、`Pipeline.DirectorLearning`、`Core.Settings.DirectorMemoryConfig` |
+| `seam_picker`、`longchain`、`brains.text_brain` 的文字标记 | `Core.Editing.SeamPicker`、`Pipeline.SeamModel` |
+| `rendered_output_qc`、`track_audit`、`paragraph_qc`、`seam_continuity`、`coords_report`、`render()` 的交付审核 | `Core.Editing.RenderedQc` / `TrackAudit` / `SeamContinuity` / `CoordsReport`、`Pipeline.RenderedReview`、`Pipeline.DeliveryReview` |
+| `game_audio`、`subtitles` 的烧字幕和字体查找 | `Pipeline.GameAudio`、`Core.Subtitles.SystemFonts`、`Media.Renderer` |
+| `bridge_worker`、`pr_engine`、`sync_server` 的视图和时间轴、独立字幕 | `Cli.NativeBridgeWorker`、`Pipeline.PrRoutes`、`Pipeline.PrTranscription`、`Bridge.PremiereKeys` |
+| `proofread`、拼音（pypinyin） | `Llm.Proofreader`、`Core.Pinyin` |
 
 ## 素材分析（阶段 3）
 
-`smartcut analyze 文件 --out 索引目录` 替代 `index.py`，写出 `smartcut.material-index` v2，Python 的剪辑流程照常读取：
+`smartcut analyze 文件 --out 索引目录` 替代 `index.py`，写出 `smartcut.material-index` v2（和 Python 版的格式相同，旧索引照常能读）：
 
 - 探测、自动挑说话轨（`probe_tracks` + `pick_audio_stream`）、音量包络和说话段、每秒电平、画面变化；
 - 语音识别（默认 SenseVoice，见 `docs/asr-spike.md`），长句按词间停顿拆分，其余说话轨也转写并合并；
 - 术语纠错（`conf/asr_terms.txt`、`conf/terms.txt`，和 Python 同样的顺序和规则）、识别证据排序对齐、句子完整度、逐句特征；
-- 识别配置签名（`asr_profile`）和素材身份（`source_identity`）与 Python 逐字节一致，所以 Python 判断索引新鲜度时照常接受。
+- 识别配置签名（`asr_profile`）和素材身份（`source_identity`）与 Python 逐字节一致，所以 Python 版留下的索引仍算新鲜，不会重建。
 
-暂时不做、写成空值（Python 下游本来就能处理）：重听修复、本地模型的语义分析和打分、卡片缩略图、`neutral`、字幕波形微调。
+没有移植、写成空值（下游都能处理）：重听修复、本地模型的语义分析和打分、卡片缩略图、`neutral`、字幕波形微调。
 
-接入方式：`bin\smartcut\smartcut.exe`（或 `SMARTCUT_ANALYZE_EXE` 指定的路径）存在时，autopilot 的“素材分析员”默认用 C# 分析器；失败或找不到时自动改用 Python。设 `SMARTCUT_ANALYZE=python` 强制用 Python 分析器。
-
-CI 里有一个集成测试：在测试视频上跑完整分析，再调用真正的 Python 代码检查，`index_freshness` 必须判定“可复用”，`autocut.load_index` 和 `get_segment_evidence` 必须能读。
+Python 版还在时，CI 里让真正的 Python 代码检查过 C# 写的索引（`index_freshness` 判定“可复用”，`autocut.load_index` 和 `get_segment_evidence` 能读）；现在 `AnalyzerTests` 在测试视频上跑完整分析。
 
 | Python | C# |
 |---|---|
