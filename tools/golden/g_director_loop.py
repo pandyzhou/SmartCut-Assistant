@@ -85,7 +85,7 @@ def _speech_pcm(rng, data, seed):
             j += 1
         blocks.append([j - i, rng.choice([48, 64]) if loud[i] else 1, 3 if loud[i] else 0])
         i = j
-    return np.asarray(make_pcm(seed, blocks), dtype=np.float32) / 32768.0
+    return np.asarray(make_pcm(seed, blocks), dtype=np.float32) / 32768.0, blocks
 
 
 def _game_pcm(rng, duration, seed):
@@ -94,7 +94,7 @@ def _game_pcm(rng, duration, seed):
         count = min(rng.randint(2000, 20000), int(duration * RATE) - total)
         blocks.append([count, rng.choice([1, 4, 20, 64]), rng.choice([0, 3, 15])])
         total += count
-    return np.asarray(make_pcm(seed, blocks), dtype=np.float32) / 32768.0
+    return np.asarray(make_pcm(seed, blocks), dtype=np.float32) / 32768.0, blocks
 
 
 def _spans(rng, data):
@@ -150,7 +150,9 @@ def cases():
         duration = rng.choice([14.0, 22.0, 30.0])
         data = _index(rng, duration)
         seed = rng.randint(1, 2 ** 31)
-        pcm = {0: _speech_pcm(rng, data, seed), 1: _game_pcm(rng, duration, seed + 3)}
+        speech, speech_blocks = _speech_pcm(rng, data, seed)
+        game, game_blocks = _game_pcm(rng, duration, seed + 3)
+        pcm = {0: speech, 1: game}
         spans = _spans(rng, data) or [(1.0, 3.0)]
         tracks = [None, [0], [0, 1], [1]][case % 4]
         conf = {"audio_review_enabled": True, "director_audio_rework_rounds": rng.choice([12, 2]),
@@ -176,7 +178,7 @@ def cases():
             return {"spans": [list(s) for s in spans_], "windows": windows, "reports": reports,
                     "error": error, "rounds": rounds, "modifications": modifications, "progress_total": total}
 
-        out.append({"fn": "loop", "seed": seed, "data": data, "spans": [list(s) for s in spans],
+        out.append({"fn": "loop", "seed": seed, "speech_blocks": speech_blocks, "game_blocks": game_blocks, "data": data, "spans": [list(s) for s in spans],
                     "tracks": tracks, "conf": conf, "first": pack(first), "second": pack(second),
                     "logs": logs, "attempts": run._director_audio_attempts,
                     "lineage": [{"span": list(row["span"]), "anchors": row["anchors"]} for row in run._director_audio_lineage],
