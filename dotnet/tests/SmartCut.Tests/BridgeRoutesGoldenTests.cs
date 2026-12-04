@@ -68,13 +68,20 @@ public class BridgeRoutesGoldenTests
                 Directory.CreateDirectory(PrRoutes.WorkRoot(home));
                 File.WriteAllText(Path.Combine(PrRoutes.WorkRoot(home), "pr_sequence.txt"), sequenceText, new UTF8Encoding(false));
                 string signature = "";
+                PrSequence? sequence = SequenceText.Parse(sequenceText);
                 if (c.GetProperty("cache").ValueKind == JsonValueKind.Object)
                 {
+                    // The fingerprint covers the clips' absolute paths, which live in another temporary
+                    // folder here: a cache that was current for Python's sequence is re-stamped for this one.
+                    var cache = (Dictionary<string, object?>)Obj(c.GetProperty("cache"))!;
+                    if (cache.GetValueOrDefault("sequence_fingerprint") as string != "old")
+                    {
+                        cache["sequence_fingerprint"] = PrWorkflow.SequenceFingerprint(sequence);
+                    }
                     Directory.CreateDirectory(PrRoutes.SubtitleDir(home));
-                    File.WriteAllText(Path.Combine(PrRoutes.SubtitleDir(home), "序列字幕.json"), c.GetProperty("cache").GetRawText(), new UTF8Encoding(false));
+                    File.WriteAllText(Path.Combine(PrRoutes.SubtitleDir(home), "序列字幕.json"), PyJson.Dumps(cache), new UTF8Encoding(false));
                     signature = GoldenData.Str(c, "asr_signature");
                 }
-                PrSequence? sequence = SequenceText.Parse(sequenceText);
                 var settings = (Dictionary<string, object?>)Obj(c.GetProperty("settings"))!;
                 List<long> configured = PrRoutes.ConfiguredTracks(settings);
                 Dictionary<string, object?> view = PrRoutes.BuildView(sequence, home, configured, signature);
