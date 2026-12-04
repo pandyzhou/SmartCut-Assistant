@@ -76,6 +76,10 @@ public class CutPipelineTests
         Assert.Equal(2, done.Stems.Count); // ... and exports each as a stem (export_stems)
         Assert.All(done.Stems.Values, path => Assert.True(new FileInfo(path).Length > 44));
         Assert.NotNull(done.Subtitles);
+        Assert.NotNull(done.Ass);
+        string assText = File.ReadAllText(done.Ass!, Encoding.UTF8);
+        Assert.Contains("PlayResX: 1920", assText, StringComparison.Ordinal);
+        Assert.Contains("Dialogue: 0,", assText, StringComparison.Ordinal);
         string srt = File.ReadAllText(done.Subtitles!, Encoding.UTF8);
         Assert.Contains(" --> ", srt, StringComparison.Ordinal);
         Assert.Contains("子枫", srt, StringComparison.Ordinal); // conf/asr_terms.txt: 子凤 → 子枫

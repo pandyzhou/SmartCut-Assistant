@@ -88,10 +88,12 @@ public static class SubtitleFiles
         style.TryGetValue(key, out object? value) && PyObj.Float(value) is double d ? (int)Math.Truncate(d) : fallback;
 
     /// <summary>
-    /// export_subs' SRT: the sentences remapped onto the rendered timeline, paginated with the
-    /// caption style, written as &lt;video stem&gt;_字幕.srt. Null when nothing lands in the video.
+    /// export_subs: the sentences remapped onto the rendered timeline, paginated with the caption
+    /// style, written as &lt;video stem&gt;_字幕.srt (for platforms) and _字幕.ass (for
+    /// post-production, at the video's size). Null when nothing lands in the video.
     /// </summary>
-    public static (string Path, int Count)? WriteRenderSrt(IndexData data, string video, SequenceTimeline timeline, string home)
+    public static (string Srt, string Ass, int Count)? WriteRenderSubtitles(IndexData data, string video, SequenceTimeline timeline, string home,
+        (int Width, int Height) size)
     {
         List<Caption> segments = SourceSegments(data);
         var (mapped, _) = Remap.RemapSegments(segments, Remap.RowsOf(timeline));
@@ -100,9 +102,12 @@ public static class SubtitleFiles
             return null;
         }
         Dictionary<string, object?> style = LoadStyle(home);
-        string path = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(video))!, Path.GetFileNameWithoutExtension(video) + "_字幕.srt");
-        int count = Captions.WriteSrt(path, mapped, StyleInt(style, "max_chars", 18), StyleInt(style, "max_lines", 2));
-        return (path, count);
+        string stem = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(video))!, Path.GetFileNameWithoutExtension(video));
+        string srt = stem + "_字幕.srt";
+        string ass = stem + "_字幕.ass";
+        int count = Captions.WriteSrt(srt, mapped, StyleInt(style, "max_chars", 18), StyleInt(style, "max_lines", 2));
+        AssFile.Write(ass, mapped, style, size.Width, size.Height);
+        return (srt, ass, count);
     }
 
     /// <summary>

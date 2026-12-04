@@ -274,6 +274,18 @@ public static class Transitions
         {
             log($"   字边界保护：{degraded} 处短叠化会吃掉字，已改硬切");
         }
+        List<KeyValuePair<string, long>> kinds = Counts(seams);
+        log("⑥ 转场：" + KindsRepr(kinds));
+        if (directed > 0)
+        {
+            log($"   导演执导：{directed} 个画面跳变点已交给转场岗位处理");
+        }
+        return kinds;
+    }
+
+    /// <summary>How many seams of each kind, in the order the kinds first appear (the stage's kinds dict).</summary>
+    public static List<KeyValuePair<string, long>> Counts(IEnumerable<Seam> seams)
+    {
         var kinds = new List<KeyValuePair<string, long>>();
         foreach (Seam seam in seams)
         {
@@ -286,11 +298,6 @@ public static class Transitions
             {
                 kinds[at] = new KeyValuePair<string, long>(seam.Kind, kinds[at].Value + 1);
             }
-        }
-        log("⑥ 转场：" + KindsRepr(kinds));
-        if (directed > 0)
-        {
-            log($"   导演执导：{directed} 个画面跳变点已交给转场岗位处理");
         }
         return kinds;
     }

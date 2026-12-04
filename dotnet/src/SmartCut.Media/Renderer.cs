@@ -274,6 +274,8 @@ public static class Renderer
                     ExportStems(ffmpeg, source, timeline, lanes, stemDir, stems, log, cancel);
                 }
             }
+            MixBackgroundBed(ffmpeg, source, outputFull, render, lanes,
+                timeline.Sum(r => r.Duration) + chapterRanges.Sum(c => c.End - c.Start), log, cancel);
             progress?.Invoke(1.0);
             return new RenderResult(outputFull, duration, timeline, sequence, lanes, stems)
             {
@@ -295,6 +297,92 @@ public static class Renderer
             catch (UnauthorizedAccessException)
             {
             }
+        }
+    }
+
+    /// <summary>
+    /// render()'s background bed: render.background_track (0-based, one of the kept tracks; -1 off)
+    /// looped from the source under the whole video at background_gain_db, so the background
+    /// does not come and go with the cuts. The first output track gets it, the others pass through.
+    /// </summary>
+    private static void MixBackgroundBed(string ffmpeg, string source, string output, IReadOnlyDictionary<string, object?> render,
+        IReadOnlyList<int> lanes, double total, Action<string>? log, CancellationToken cancel)
+    {
+        object? configured = render.GetValueOrDefault("background_track");
+        int track;
+        try
+        {
+            track = configured is null ? -1 : (int)ToInt(configured);
+        }
+        catch (FormatException)
+        {
+            track = -1;
+        }
+        if (track >= 0 && !lanes.Contains(track))
+        {
+            log?.Invoke($"  贯穿底噪：第 {track + 1} 条不在勾选范围内，跳过");
+            track = -1;
+        }
+        double gain = Transitions.NumberOr(render, "background_gain_db", -10.0, -10.0);
+        if (track < 0 || total <= 1.0)
+        {
+            return;
+        }
+        string bedOut = output + ".bed.mp4";
+        try
+        {
+            log?.Invoke($"  贯穿底噪：从源片第 {track + 1} 条音轨铺 {Py.FormatFixed(gain, 0)} dB 背景，覆盖全片 {Py.FormatFixed(total, 0)} 秒 …");
+            int streams;
+            try
+            {
+                streams = MediaProbe.Probe(output, ffmpeg).AudioStreams.Count;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                streams = 1;
+            }
+            string bed = $"[1:a:{track}]volume={Py.FormatFixed(gain, 1)}dB,atrim=0:{Py.FormatFixed(total, 3)},asetpts=PTS-STARTPTS[bed];";
+            string graph;
+            var maps = new List<string> { "-map", "0:v" };
+            if (streams > 1)
+            {
+                graph = bed + "[0:a:0][bed]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[a0]"
+                        + string.Concat(Enumerable.Range(1, streams - 1).Select(k => $";[0:a:{k}]anull[keep{k}]"));
+                maps.AddRange(["-map", "[a0]"]);
+                for (int k = 1; k < streams; k++)
+                {
+                    maps.AddRange(["-map", $"[keep{k}]"]);
+                }
+            }
+            else
+            {
+                graph = bed + "[0:a][bed]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[a]";
+                maps.AddRange(["-map", "[a]"]);
+            }
+            var command = new List<string>
+            {
+                "-hide_banner", "-loglevel", "error", "-y", "-i", output,
+                "-stream_loop", "-1", "-t", Py.FormatFixed(total, 3), "-i", source, "-filter_complex", graph,
+            };
+            command.AddRange(maps);
+            command.AddRange(["-c:v", "copy", "-c:a", "aac", "-b:a", PyObj.Str(render["audio_bitrate"]), "-ar", "48000", "-ac", "2",
+                "-movflags", "+faststart", bedOut]);
+            FfmpegRun run = Ffmpeg.Run(ffmpeg, command, null, cancel);
+            if (run.ExitCode == 0 && File.Exists(bedOut))
+            {
+                File.Move(bedOut, output, overwrite: true);
+                log?.Invoke("  贯穿底噪：已混入（背景不会再随剪切忽断忽续）");
+            }
+            else
+            {
+                File.Delete(bedOut);
+                string text = Encoding.UTF8.GetString(run.Stderr);
+                log?.Invoke("  贯穿底噪混入失败：" + (text.Length > 200 ? text[^200..] : text));
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            log?.Invoke("  贯穿底噪跳过：" + (ex.Message.Length > 100 ? ex.Message[..100] : ex.Message));
         }
     }
 

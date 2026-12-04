@@ -108,7 +108,15 @@ golden 测试 `g_script_writer.py`：14 组事件时间轴（乱序、重叠、�
 
 golden 测试 `g_transitions.py`：43 组直方图距离（OpenCV 的 HSV 换算和归一化逐步照搬，误差 1e-9 以内）、7 组镜头切换、36 组转场判断和 10 组完整的转场阶段（导演指令、字边界保护、日志）、40 组接缝音频预检（整数噪声发生器两边各生成一遍 PCM）、14 组片段编排（片段、时间轴、接缝类型、渲染引擎和日志）、582 条逐段 FFmpeg 命令，都逐字对上 Python。
 
-和 Python 的区别：Python 先把帧存成 JPEG 再用 OpenCV 读，C# 让 FFmpeg 直接给原始 BGR 像素，没有 JPEG 压缩这一步，所以实际素材上的直方图距离会有很小的差别；预检里的 FFT 和 numpy 相差在舍入误差内。C# 还没有导演，所以没有导演指令；烧字幕、ASS、贯穿底噪和 BGM 在本期后续提交里做。
+出片之后的收尾（`bgm.py`、`subtitles.write_ass`、`render()` 的贯穿底噪）：
+
+6. **ASS 字幕**（`Core.Subtitles.AssFile`）：SRT 旁边多写一份 `<名字>_自动剪辑_字幕.ass`，字体、字号、颜色、描边、阴影、位置按 `conf/subtitle_style.json`，分辨率跟成片一致，供后期软件和烧字幕用；
+7. **BGM**（`Core.Analysis.BgmMath` + `Media.BgmAttach`）：`conf/settings.json` 的 `bgm` 开着（默认开）且 `conf/bgm.json` 设了曲库目录时，渲染后从曲库挑一首（种子默认是剪辑计划的哈希，Python 的 `random.Random` 在 C# 里按同样的梅森旋转算法重写，同一个种子挑中同一首），按每秒电平找最平稳的一段，拉平曲内起伏、按响度（FFmpeg loudnorm）对齐到 `level_db`，交叉淡化循环铺满成片，淡入淡出后再校一次电平，最后视频流复制、只重编码音频混进去。没设曲库就跳过，和 Python 一样；
+8. **贯穿底噪**：`autocut.json` 的 `render.background_track` 设了（默认 -1 关）时，把源片那条音轨循环铺在整片下面。
+
+golden 测试 `g_finish.py`：ASS 的时间码、颜色和 6 份完整文件逐字节相同；57 组种子选曲；8 组每秒电平和 5 种窗口长度；6 组音量拉平、谷底吸附和转场凹陷（float32 误差内）；5 组完整的循环生成（16 位采样最多差 2）；10 条混音命令。
+
+和 Python 的区别：Python 先把帧存成 JPEG 再用 OpenCV 读，C# 让 FFmpeg 直接给原始 BGR 像素，没有 JPEG 压缩这一步，所以实际素材上的直方图距离会有很小的差别；预检里的 FFT 和 numpy 相差在舍入误差内；BGM 的 float32 运算顺序和 numpy 不完全一样，采样可能差一两个单位。C# 还没有导演，所以没有导演指令。烧字幕（`burn_subs`，默认关）还没移植：Python 会先在本机字体里找能显示中文的字体，这部分留到后面。
 
 ## 桌面界面（阶段 5）
 
@@ -137,7 +145,7 @@ smartcut cut 素材.mkv [--keep 75] [--mode gameplay|general] [--tracks 1,2] [--
 3. **边界精修**：逐词时间、所有选中音轨的能量活动、画面变化（`boundary_refiner.refine_spans`）；
 4. **切点定稿**：说话轨上的长静音、无对白硬约束、词/句收边、波形边缘吸附、再收词边、对齐帧，最后再做一次无对白遮罩；
 5. **转场和出片**：每个接缝判断硬切、短叠化或交叉叠化（见第 2 期）；没有叠化时单输入时间轴，原素材只解码一次，有叠化时逐段编码再拼接；默认 1920 宽，选中音轨混成一条（`conf/autocut.json` 的 `render`），`export_stems` 打开时同时导出每条音轨的 WAV；
-6. **字幕和报告**：`<名字>_自动剪辑_字幕.srt`、`<名字>_自动任务.md`；`--xml` 另存一份 FCP7 XML 时间轴，Premiere 用“文件 → 导入”直接打开就是可编辑的剪辑点。
+6. **BGM、字幕和报告**：有曲库时混入 BGM；`<名字>_自动剪辑_字幕.srt` 和 `.ass`、`<名字>_自动任务.md`；`--xml` 另存一份 FCP7 XML 时间轴，Premiere 用“文件 → 导入”直接打开就是可编辑的剪辑点。
 
 每一步都按 `edit_plan` 的格式把剪辑计划写进 `索引/plans/`，哈希和 Python 的算法一致：同样的素材和设置再跑一次，计划文件完全相同。
 
@@ -147,7 +155,7 @@ smartcut cut 素材.mkv [--keep 75] [--mode gameplay|general] [--tracks 1,2] [--
 
 - 没有大模型时 C# 只做“留台词、删空段”；Python 没有大模型时的旧规则剪辑（`apply_cut_level`）还依赖剧本、去重和重录裁决，没有移植。有大模型时两边都用模型剪辑师（见阶段 6）；
 - 初剪之后的每一步都是 Python 代码的移植。CI 里有一个集成测试，在测试录音上同时跑 Python 的 `_WorkflowRun.refine_boundaries` / `finalize_cut_points` 和 C# 版，18 种组合（说话轨、保留比例、音轨选择）的结果逐段完全一致；
-- 还没移植（按多智能体迁移的后几期逐步做）：模型辅助的切点重选、导演审片、烧字幕、ASS 字幕、贯穿底噪、BGM、响度统一、成片复审、逐轨审核；字幕的局部重听修复和上下文校对（转场、声音胶合、章节卡、接缝音色对齐见第 2 期）；
+- 还没移植（按多智能体迁移的后几期逐步做）：模型辅助的切点重选、导演审片、烧字幕、成片复审、逐轨审核；字幕的局部重听修复和上下文校对（转场、声音胶合、章节卡、接缝音色对齐、ASS、BGM、贯穿底噪见第 2 期）；
 - 渲染时滤镜图写进文件，用 FFmpeg 7.0 起的 `-/filter_complex 文件` 读入（旧的 `-filter_complex_script` 在 `installer.py` 固定的 FFmpeg 版本里已经删掉）。FFmpeg 参数和 Python 逐字相同；区别只是 Python 会先试一下当前 FFmpeg（`ffmpeg_filter_script.py`），PATH 上 7.0 以前的老版本仍用旧写法，C# 只用固定构建，不试。
 
 | Python | C# |
@@ -161,7 +169,8 @@ smartcut cut 素材.mkv [--keep 75] [--mode gameplay|general] [--tracks 1,2] [--
 | `autocut.judge_transitions`、`_hist_distance`、`seam_shot_gap`、转场阶段的导演指令和字边界保护 | `Core.Render.Transitions`、`Core.Render.FrameHistograms` |
 | `frames.shot_boundaries`、`shot_cuts_of`、`_grab_frames`、`index.hwaccel_args` | `Core.Render.FrameHistograms`、`Media.FrameGrabber` |
 | `_render_seam_prechecks`、`render()` 的片段编排和时间轴、`_piece_cmd`、`_concat_piece_cmd` | `Core.Render.SeamPrechecks`、`RenderLayout`、`SegmentCommand` |
-| `autocut.export_subs`（SRT）、`pr_subtitles.write_editable_tracks` | `Pipeline.SubtitleFiles` |
+| `autocut.export_subs`（SRT 和 ASS）、`subtitles.write_ass`、`pr_subtitles.write_editable_tracks` | `Pipeline.SubtitleFiles`、`Core.Subtitles.AssFile` |
+| `bgm.attach` 及其辅助函数（选曲、电平曲线、平稳段、拉平、凹陷、循环、校准、混音） | `Core.Analysis.BgmMath`、`Media.BgmAttach`、`Core.PyRandom` |
 | `export_xml.build_xml`（Python 文件已删除） | `Core.Premiere.FcpXml` |
 | `index.index_freshness` | `Pipeline.IndexFreshness` |
 | `pr_workflow.run`、`bridge_worker.smart_edit`、`sync_server.find_index` / `allocate_project_paths` | `Pipeline.PremiereSmartEdit` |

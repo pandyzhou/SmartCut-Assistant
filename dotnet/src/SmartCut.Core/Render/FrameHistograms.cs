@@ -132,46 +132,6 @@ public static class FrameHistograms
         return result;
     }
 
-    /// <summary>numpy's pairwise float32 sum (eight accumulators per block of up to 128).</summary>
-    private static float PairwiseSum(ReadOnlySpan<float> values)
-    {
-        int n = values.Length;
-        if (n < 8)
-        {
-            float res = 0f;
-            for (int i = 0; i < n; i++)
-            {
-                res += values[i];
-            }
-            return res;
-        }
-        if (n <= 128)
-        {
-            Span<float> r = stackalloc float[8];
-            for (int j = 0; j < 8; j++)
-            {
-                r[j] = values[j];
-            }
-            int i = 8;
-            for (; i < n - (n % 8); i += 8)
-            {
-                for (int j = 0; j < 8; j++)
-                {
-                    r[j] += values[i + j];
-                }
-            }
-            float res = ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7]));
-            for (; i < n; i++)
-            {
-                res += values[i];
-            }
-            return res;
-        }
-        int n2 = n / 2;
-        n2 -= n2 % 8;
-        return PairwiseSum(values[..n2]) + PairwiseSum(values[n2..]);
-    }
-
     /// <summary>
     /// frames.shot_boundaries: the times where the half-L1 change between neighbouring
     /// histograms reaches <paramref name="threshold"/> and is a local maximum, at least
@@ -193,7 +153,7 @@ public static class FrameHistograms
             {
                 row[j] = Math.Abs(a[j] - b[j]);
             }
-            d[i] = 0.5f * (0f + PairwiseSum(row));
+            d[i] = 0.5f * (0f + Analysis.NumpyMath.PairwiseSum(row));
         }
         float limit = (float)threshold;
         foreach (int i in Enumerable.Range(1, Math.Max(0, d.Length - 2)))

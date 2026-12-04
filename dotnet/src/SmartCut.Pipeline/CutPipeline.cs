@@ -58,6 +58,9 @@ public sealed record CutOptions
 
     public bool ForceReindex { get; init; }
 
+    /// <summary>Mix BGM from the library (conf\bgm.json) under the video; null: conf\settings.json bgm (default on).</summary>
+    public bool? UseBgm { get; init; }
+
     public string? TaskId { get; init; }
 }
 
@@ -85,7 +88,11 @@ public sealed record EditOutcome(
 }
 
 /// <summary>A rendered edit: the video, its subtitles and the task report.</summary>
-public sealed record RenderOutcome(string Video, double Minutes, string? Subtitles, int SubtitleCount, string Report, IReadOnlyDictionary<string, string> Stems);
+public sealed record RenderOutcome(string Video, double Minutes, string? Subtitles, int SubtitleCount, string Report, IReadOnlyDictionary<string, string> Stems)
+{
+    /// <summary>The ASS file written beside the SRT (same captions, for post-production).</summary>
+    public string? Ass { get; init; }
+}
 
 /// <summary>
 /// The C# workflow: analyse (or reuse a fresh index), the script (the writer, when a model is
@@ -455,17 +462,50 @@ public sealed class CutPipeline(
         }
         Done("渲染", stage);
 
+        // BGM goes in after the render, as a track mixed under the video's sound.
+        bool useBgm = options.UseBgm ?? PyObj.Str(_settings["bgm"] ?? "1") is "1" or "true" or "True";
+        if (useBgm)
+        {
+            stage = Stopwatch.StartNew();
+            try
+            {
+                Dictionary<string, string> bgmConf = BgmAttach.LoadConf(options.Home);
+                bgmConf["sections"] = "1";
+                if (string.IsNullOrEmpty(bgmConf.GetValueOrDefault("seed")))
+                {
+                    // Without a seed of the user's, the frozen plan fixes which track is picked.
+                    bgmConf["seed"] = PyObj.Str(edit.Plan.GetValueOrDefault("plan_sha256") ?? edit.Plan.GetValueOrDefault("task_seed") ?? Stem);
+                }
+                Log("   加 BGM：新增一条音轨并混入成片…");
+                BgmResult? bgm = BgmAttach.Attach(ffmpeg, result.Output, bgmConf, line => Log("     " + line), cancel: cancel);
+                if (bgm is not null)
+                {
+                    string track = bgm.Track.Length > 40 ? bgm.Track[^40..] : bgm.Track;
+                    Log($"      BGM：{track}（{Py.FormatFixed(bgm.Start, 0)} 秒起）");
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                Log("   加 BGM 跳过：" + CutSteps.Cut(ex.Message, 80));
+            }
+            Done("BGM", stage);
+        }
+
         stage = Stopwatch.StartNew();
         string? subtitles = null;
+        string? ass = null;
         int count = 0;
         try
         {
-            var written = SubtitleFiles.WriteRenderSrt(edit.Index, result.Output, result.SequenceTimeline, options.Home);
-            if (written is { } file)
+            var size = RenderCommand.OutResolution(render, edit.Index.Width > 0 ? edit.Index.Width : (int)media.Width,
+                edit.Index.Height > 0 ? edit.Index.Height : (int)media.Height);
+            var written = SubtitleFiles.WriteRenderSubtitles(edit.Index, result.Output, result.SequenceTimeline, options.Home, size);
+            if (written is { } files)
             {
-                subtitles = file.Path;
-                count = file.Count;
-                Log($"字幕：已生成 1 个旁挂文件（{file.Count} 条）");
+                subtitles = files.Srt;
+                ass = files.Ass;
+                count = files.Count;
+                Log($"字幕：已生成 2 个旁挂文件（{files.Count} 条）");
             }
             else if (edit.Index.HasSegments)
             {
@@ -477,10 +517,10 @@ public sealed class CutPipeline(
             Log("字幕没导出（不影响成片）：" + CutSteps.Cut(ex.Message, 120));
         }
         string report = Path.Combine(OutputDir, Stem + "_自动任务.md");
-        WriteReport(report, edit, result, subtitles);
+        WriteReport(report, edit, result, new[] { subtitles, ass }.OfType<string>().ToList(), useBgm);
         Done("字幕与收尾", stage);
         Log($"⑧ 完成：{result.Output}（{Py.FormatFixed(result.Minutes, 1)} 分钟）");
-        return new RenderOutcome(result.Output, result.Minutes, subtitles, count, report, result.Stems);
+        return new RenderOutcome(result.Output, result.Minutes, subtitles, count, report, result.Stems) { Ass = ass };
     }
 
     /// <summary>The kept timeline as an FCP7 XML sequence beside the video (&lt;stem&gt;_SmartCut.xml).</summary>
@@ -555,7 +595,7 @@ public sealed class CutPipeline(
         return evidence;
     }
 
-    private void WriteReport(string path, EditOutcome edit, RenderResult result, string? subtitles)
+    private void WriteReport(string path, EditOutcome edit, RenderResult result, IReadOnlyList<string> subtitles, bool bgm)
     {
         double duration = edit.Index.Duration;
         var spans = edit.Spans;
@@ -571,8 +611,9 @@ public sealed class CutPipeline(
         sb.Append($"- 成片：{Py.FormatFixed(result.Minutes, 1)} 分钟（保留 {Py.FormatFixed(result.Minutes * 60.0 / Math.Max(1.0, duration) * 100.0, 0)}%）\n");
         sb.Append($"- 剪辑模式：{EditConfig.ModeLabel(edit.Mode)}（{edit.Mode}），保留比例 {Py.FormatFixed(edit.KeepRatio * 100.0, 0)}%\n");
         sb.Append($"- 段数：{spans.Count} / 单段中位 {Py.FormatFixed(median, 1)} 秒\n");
-        sb.Append($"- 转场：全部硬切\n- 编码：{PyObj.Str(render.GetValueOrDefault("encoder") ?? "auto")}\n");
-        sb.Append($"- 字幕：{(subtitles is null ? "0 个" : $"1 个（{Path.GetFileName(subtitles)}）")}\n");
+        sb.Append($"- 转场：{Transitions.KindsRepr(Transitions.Counts(edit.Seams))}\n- 编码：{PyObj.Str(render.GetValueOrDefault("encoder") ?? "auto")}\n");
+        sb.Append($"- BGM：{(bgm ? "开（分段换曲）" : "关")}\n");
+        sb.Append($"- 字幕：{subtitles.Count} 个{(subtitles.Count > 0 ? $"（{string.Join("、", subtitles.Select(f => Path.GetFileName(f)))}）" : "")}\n");
         sb.Append($"- 剪辑计划：{edit.PlanPath}\n");
         sb.Append($"- 总耗时：{Py.FormatFixed(_clock.Elapsed.TotalSeconds, 0)} 秒\n\n## 阶段耗时\n");
         foreach (var (name, seconds) in _stages)
