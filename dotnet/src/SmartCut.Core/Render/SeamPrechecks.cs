@@ -158,10 +158,10 @@ public static class SeamPrechecks
                     }
                     double firstDb = Py.Max(-18.0, Py.Min(6.0, (middle - firstHi) * 60.0));
                     double nextDb = Py.Max(-18.0, Py.Min(6.0, (middle - nextHi) * 60.0));
-                    var slot = tone.GetValueOrDefault(position, (0.0, 0.0));
+                    (double Head, double Tail) slot = tone.TryGetValue(position, out var current) ? current : (0.0, 0.0);
                     slot.Tail = Py.Round(slot.Tail != 0 ? Py.Min(slot.Tail, firstDb) : firstDb, 1);
                     tone[position] = slot;
-                    var nextSlot = tone.GetValueOrDefault(position + 1, (0.0, 0.0));
+                    (double Head, double Tail) nextSlot = tone.TryGetValue(position + 1, out var following) ? following : (0.0, 0.0);
                     nextSlot.Head = Py.Round(nextSlot.Head != 0 ? Py.Min(nextSlot.Head, nextDb) : nextDb, 1);
                     tone[position + 1] = nextSlot;
                     pairs.Add((position + 1, firstHi, nextHi, firstDb, nextDb));
