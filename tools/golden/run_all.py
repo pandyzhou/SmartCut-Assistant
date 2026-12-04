@@ -24,7 +24,7 @@ sys.path.insert(1, HERE)
 MODULES = ("g_py_compat", "g_cut_strength", "g_pr_workflow", "g_autocut",
            "g_silence_trim", "g_boundary", "g_spans", "g_captions", "g_remap",
            "g_opencc", "g_coords", "g_media", "g_asr_profile", "g_evidence", "g_terms", "g_audio", "g_features",
-           "g_edit_plan", "g_render", "g_pipeline", "g_llm", "g_model_editor", "g_script_writer", "g_transitions", "g_finish", "g_director_text", "g_director_audio", "g_director_loop", "g_visual", "g_memory", "g_seam")
+           "g_edit_plan", "g_render", "g_pipeline", "g_llm", "g_model_editor", "g_script_writer", "g_transitions", "g_finish", "g_director_text", "g_director_audio", "g_director_loop", "g_visual", "g_memory", "g_seam", "g_render_qc")
 
 
 def main(argv):
