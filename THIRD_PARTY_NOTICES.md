@@ -1,29 +1,37 @@
 # Third-Party Notices
 
-SmartCut 智能剪辑助手使用或可选集成多个第三方项目。下表用于发布审计，不替代各项目随附的完整许可证文本。
+SmartCut 智能剪辑助手使用多个第三方项目。本文是摘要，用于发布审计，不替代各项目随附的完整许可证文本。
 
-GitHub Release 发布的是 C# 版安装包，带 .NET 运行时和 NuGet 依赖，完整清单和各自许可证见同一 Release 附带的 CycloneDX SBOM。FFmpeg、llama.cpp 和模型不随安装包分发，第一次用到时从上游来源下载。下表是 Python 源码版用到的依赖。
+## 随安装包分发的 NuGet 依赖和 .NET 运行时
 
-| 组件 | 用途 | 常见许可证 |
-| --- | --- | --- |
-| Python | 运行时 | PSF License |
-| PySide6 / Qt | 桌面界面与多媒体 | LGPLv3 / GPLv3 / 商业许可，视分发方式而定 |
-| FFmpeg | 音视频探测、转码与混音 | LGPL/GPL，取决于具体构建选项 |
-| faster-whisper | 语音识别封装 | MIT |
-| CTranslate2 | 推理运行时 | MIT |
-| OpenCV | 画面处理 | Apache-2.0 |
-| NumPy | 数值计算 | BSD-3-Clause |
-| PyAV | FFmpeg Python 绑定 | BSD-3-Clause |
-| Hugging Face Hub | 模型下载 | Apache-2.0 |
-| tokenizers | 文本分词 | Apache-2.0 |
-| pypinyin | 中文拼音处理 | MIT |
-| PyYAML | YAML 解析 | MIT |
+`SmartCutApp.exe` 和 `smartcut.exe` 是自包含的单文件程序，里面带 .NET 运行时和 NuGet 依赖（如 Avalonia、sherpa-onnx、Microsoft.Data.Sqlite）。完整清单、版本和许可证由 release 工作流里的 `tools/release/dotnet-sbom.ps1` 生成：
 
-语音模型、语言模型和视觉模型拥有各自的模型许可、可接受使用政策和再分发限制。发布带模型的离线包前，必须逐个确认模型页面中的许可条款。
+- `THIRD_PARTY_NOTICES_DOTNET.txt`：包名、版本、许可证（附许可证全文），装在安装目录里；
+- CycloneDX SBOM：装在安装目录（`SmartCut-dotnet.cdx.json`），也作为附件放在每个 Release 里。
 
-FFmpeg 和 Qt 的实际义务取决于打包时使用的二进制、编译选项和链接方式。发行者应随发布包提供对应许可证文本、源代码获取方式或其他法定材料。
+没有在 nuspec 里声明许可证的包，人工核对后写进 `tools/release/dotnet_licenses.json`。
+
+## 编进程序的数据
+
+| 组件 | 用途 | 许可证 | 位置 |
+| --- | --- | --- | --- |
+| OpenCC 词典 | 简繁转换 | Apache-2.0 | `dotnet/src/SmartCut.Core/OpenCC/`（附 `LICENSE.txt` 和 `NOTICE.txt`） |
+| pypinyin 0.55.0 的拼音表 | 字幕校对里的同音字检查 | MIT | `dotnet/src/SmartCut.Core/Resources/pinyin.txt.gz`，由 pypinyin 的 `pinyin_dict` 逐行转换 |
+
+## 第一次用到时从上游下载的组件
+
+这些组件不随安装包分发，程序按固定的地址、字节数和 SHA-256 下载，不对就不用。
+
+| 组件 | 用途 | 来源 | 许可证 |
+| --- | --- | --- | --- |
+| FFmpeg（BtbN 构建 `win64-gpl`） | 音视频探测、解码、渲染和混音 | GitHub `FFmpeg-Builds/FFmpeg-Builds` 的固定 autobuild | GPL |
+| SenseVoice Small（int8，sherpa-onnx 导出） | 语音识别 | Hugging Face `csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17`（备用 hf-mirror） | FunASR 模型许可 1.1：可免费使用和分享，须保留来源、作者和模型名 |
+| Silero VAD（sherpa-onnx 提供的 `silero_vad.onnx`） | 语音识别前的分句 | GitHub `k2-fsa/sherpa-onnx` 的 `asr-models` 发布 | 以上游项目页面为准 |
+| llama.cpp（b12559） | 运行本地大模型（llama-server） | GitHub `ggml-org/llama.cpp` 的发布；有 NVIDIA 显卡时另下 CUDA 版和 CUDA 运行库 | llama.cpp 为 MIT；CUDA 运行库以上游发布页为准 |
+| Qwen3 GGUF 模型（4B / 8B / 14B） | 本地大模型 | 魔搭、Hugging Face 或 hf-mirror | Apache-2.0 |
+
+模型有各自的模型许可、可接受使用政策和再分发限制。将来若发布带模型或 FFmpeg 的离线包，必须逐个确认上游页面的许可条款，并按 FFmpeg 的 GPL 要求提供许可证文本和源代码获取方式。
+
+## API 服务
 
 API 服务商（OpenAI、DeepSeek、阿里云、硅基流动、Moonshot、智谱、Anthropic、Google 等）不随本项目分发；使用者需自行遵守各服务条款。
-
-其他运行依赖包括 OpenCC Python（简繁转换）、RapidOCR / ONNX Runtime（OCR 与推理）、Pillow（图像）、pyclipper 与 Shapely（OCR 几何处理）。它们各有独立授权条款，发行者应以实际安装版本随附的许可证为准。
-

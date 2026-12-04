@@ -1,8 +1,5 @@
 * text=auto whitespace=-blank-at-eof
 
-# Preserve upstream license wording verbatim; some official texts contain
-# intentional trailing spaces that must not fail source-tree whitespace gates.
-LICENSES/** whitespace=-trailing-space,-blank-at-eof
 
 # Windows launch and installation scripts must retain CRLF endings.
 *.bat text eol=crlf
@@ -11,7 +8,6 @@ LICENSES/** whitespace=-trailing-space,-blank-at-eof
 *.iss text eol=crlf
 
 # Source and documentation use stable LF endings.
-*.py text eol=lf
 *.js text eol=lf
 *.jsx text eol=lf
 *.json text eol=lf

@@ -1,57 +1,41 @@
-# Python
-__pycache__/
-*.py[cod]
-*$py.class
-.pytest_cache/
-.coverage
-.coverage.*
-coverage.xml
-htmlcov/
-.mypy_cache/
-.ruff_cache/
-.venv/
-venv/
-env/
-runtime/
+# .NET build output (compiled only in GitHub Actions; these stay out of the repository)
+bin/
+obj/
+dotnet/**/TestResults/
+*.trx
+# the release workflow's working folders at the repository root
+/publish/
+/staging/
+/release/
+/list-*.json
 
-# Build and packaged output
-发布版/
-dist/
-build/
-_internal/
-_internal_*/
-*.egg-info/
+# Packaged output
 *.exe
 *.dll
-*.pyd
 *.msi
 *.lnk
 *.zip
 *.7z
 *.rar
 *.sha256
-packaged-smoke*.json
---help
 
-# Models, media tools and generated data
+# What the app writes into its own folder: downloaded tools and models, logs, work folder
 models/
-bin/
 logs/
-*.log
-data/
 工作目录/
 导出/
 素材/
 cache/
 .cache/
-cache_*/
 _temp/
 temp/
 tmp/
+*.log
 *.part
 *.tmp
 *.bak
 *.backup
+.writable
 
 # Model weights and private media must not enter source control
 *.gguf
@@ -77,6 +61,8 @@ tmp/
 *.prproj
 *.aep
 *.fcpxml
+# The golden tests' media files: made by ffmpeg from test signals, part of the reference data
+!dotnet/tests/SmartCut.Tests/Golden/media/*
 
 # Locally generated third-party mod dictionaries. Public releases ship only
 # kb/01_*.txt through kb/10_*.txt; users rebuild these from their own mods.
@@ -86,8 +72,8 @@ kb/术语_全量.txt
 kb/术语_键值.json
 kb/术语_统计.txt
 
-# Local configuration and credentials. The clean llm/bgm/editor-model files
-# in this repository are versioned product defaults, not a user's settings.
+# Local configuration and credentials. The other files in conf/ are versioned
+# product defaults, not a user's settings.
 conf/settings.json
 conf/director_memory.json
 conf/*.local.json
@@ -100,30 +86,19 @@ conf/*credential*.json
 *.key
 *.pfx
 *.p12
-.installed
-.writable
 
 # Local backups and diagnostics
 _*备份*/
 *备份*/
 _诊断/
-_last_packaged_deploy_backup.txt
 
 # Editors / OS
 .idea/
 .vscode/
+.vs/
+*.user
 *.swp
 *.swo
 .DS_Store
 Thumbs.db
 Desktop.ini
-
-
-# .NET port (dotnet/); build output stays out of the repository
-dotnet/**/obj/
-dotnet/**/TestResults/
-publish/
-golden-out/
-# The golden tests' media files: made by ffmpeg from test signals, part of the reference data
-!dotnet/tests/SmartCut.Tests/Golden/media/*
-*.trx
