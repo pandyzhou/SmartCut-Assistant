@@ -179,20 +179,45 @@ public sealed class AudioDirector(
         return current.Select(r => r.Anchors).ToList();
     }
 
-    /// <summary>The index's words as _WorkflowRun.words gives them to normalize_words.</summary>
-    private List<object?> WordRows() => data.Words().Select(w =>
+    /// <summary>
+    /// _WorkflowRun.words as normalize_words reads it: each evidence word copied with its id, text
+    /// and times, and the segment's track as source_track whenever the segment has exactly one.
+    /// </summary>
+    private List<object?> WordRows()
     {
-        var row = new Dictionary<string, object?> { ["id"] = w.Id, ["word"] = w.Text, ["start"] = w.Start, ["end"] = w.End };
-        if (w.Confidence is double c)
+        var rows = new List<(double Start, double End, string Id, Dictionary<string, object?> Row)>();
+        foreach (Dictionary<string, object?> segment in data.SegmentEvidence())
         {
-            row["probability"] = c;
+            object? segmentId = segment.GetValueOrDefault("segment_id");
+            string id = PyObj.Truthy(segmentId) ? S(segmentId) : "segment";
+            IReadOnlyList<object?> tracks = PyObj.Truthy(segment.GetValueOrDefault("source_audio_tracks")) ? PyObj.Items(segment["source_audio_tracks"]) : [];
+            int order = 0;
+            foreach (object? item in PyObj.Items(segment.GetValueOrDefault("words")))
+            {
+                order++;
+                if (item is not Dictionary<string, object?> word || !word.ContainsKey("start") || !word.ContainsKey("end")
+                    || PyObj.Float(word["start"]) is not double start || PyObj.Float(word["end"]) is not double end || end <= start)
+                {
+                    continue;
+                }
+                var row = new Dictionary<string, object?>(word);
+                object? text = word.TryGetValue("text", out object? t) ? t : word.GetValueOrDefault("word", "");
+                string wordId = $"{id}.w{order:0000}";
+                row["id"] = wordId;
+                row["word"] = PyObj.Truthy(text) ? S(text) : "";
+                row["start"] = start;
+                row["end"] = end;
+                row["required"] = true;
+                row["source_audio_tracks"] = tracks.ToList();
+                if (tracks.Count == 1)
+                {
+                    row["source_track"] = tracks[0];
+                }
+                rows.Add((start, end, wordId, row));
+            }
         }
-        if (w.Track is not null)
-        {
-            row["source_track"] = w.Track;
-        }
-        return (object?)row;
-    }).ToList();
+        return rows.OrderBy(r => r.Start).ThenBy(r => r.End).ThenBy(r => r.Id, StringComparer.Ordinal).Select(r => (object?)r.Row).ToList();
+    }
 
     /// <summary>audio_review: the review windows, and one waveform report per window and selected track.</summary>
     public (List<Dictionary<string, object?>> Windows, List<Dictionary<string, object?>> Reports) AudioReview(IReadOnlyList<Interval> spans)

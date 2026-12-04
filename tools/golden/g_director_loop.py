@@ -162,8 +162,9 @@ def cases():
         try:
             run = _run(folder, tracks, data, conf, logs)
             words = Run.words(data)
+            cache = _Cache(pcm)    # one object, as ensure_audio_cache keeps it (review cache keys use its id)
             with mock.patch.object(llm_gateway, "api_enabled", return_value=False), \
-                    mock.patch.object(run, "ensure_audio_cache", lambda _data: _Cache(pcm), create=True):
+                    mock.patch.object(run, "ensure_audio_cache", lambda _data: cache, create=True):
                 first = run.direct_audio_rework(data, spans, words)
                 second = run.direct_audio_rework(data, first[0], words, progress_total=first[6],
                                                  round_offset=first[4])
