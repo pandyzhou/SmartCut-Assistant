@@ -63,11 +63,11 @@ public sealed class Seam
 public static class Transitions
 {
     /// <summary>float(conf.get(key, fallback)).</summary>
-    internal static double Number(IReadOnlyDictionary<string, object?> conf, string key, double fallback) =>
+    public static double Number(IReadOnlyDictionary<string, object?> conf, string key, double fallback) =>
         conf.TryGetValue(key, out object? value) ? PyObj.Float(value) ?? fallback : fallback;
 
     /// <summary>float(conf.get(key, fallback) or orElse).</summary>
-    internal static double NumberOr(IReadOnlyDictionary<string, object?> conf, string key, double fallback, double orElse)
+    public static double NumberOr(IReadOnlyDictionary<string, object?> conf, string key, double fallback, double orElse)
     {
         object? value = conf.TryGetValue(key, out object? found) ? found : fallback;
         return PyObj.Truthy(value) ? PyObj.Float(value) ?? orElse : orElse;

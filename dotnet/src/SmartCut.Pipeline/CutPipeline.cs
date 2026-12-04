@@ -416,11 +416,13 @@ public sealed class CutPipeline(
         var seams = new List<Seam>();
         if (spans.Count > 1)
         {
-            MediaInfo media = MediaProbe.Probe(Source, ffmpeg);
-            List<double> shots = FrameGrabber.ShotCuts(ffmpeg, Source, media, indexDir, Log, cancel);
+            // data["source"], as shot_cuts_of keys its cache (the model editor reads the same file).
+            string source = data.Source.Length > 0 && File.Exists(data.Source) ? data.Source : Source;
+            MediaInfo media = MediaProbe.Probe(source, ffmpeg);
+            List<double> shots = FrameGrabber.ShotCuts(ffmpeg, source, media, indexDir, Log, cancel);
             seams = Transitions.Judge(
                 spans,
-                times => FrameGrabber.Grab(ffmpeg, Source, media, times, cancel: cancel),
+                times => FrameGrabber.Grab(ffmpeg, source, media, times, cancel: cancel),
                 shots,
                 data.SpeechRuns(),
                 transition);
