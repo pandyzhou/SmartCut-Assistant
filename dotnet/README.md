@@ -98,18 +98,24 @@ golden 测试 `g_script_writer.py`：14 组事件时间轴（乱序、重叠、�
 
 ## 导演审片（多智能体迁移第 3 期，进行中）
 
-游戏实况模式、索引完整时，边界精修和切点定稿之间多了“⑤ 导演”。这一版先做**文字导演**：
+游戏实况模式、索引完整时，边界精修和切点定稿之间多了“⑤ 导演”，按 Python 的导演流程走：文字审稿 → 复听修复 → 文字和听觉互相触发的自动续审（最多三轮）→ 切点定稿 → 在同一版定稿时间轴上再审文字和听觉，直到两者都不再改动（最多三轮，同一版不审两次）→ 汇总多模态结论 → 审批。
+
+**文字导演**：
 
 1. **剧情审稿**（`director_critic` → `Core.Editing.DirectorCritic`）：给每句标结构角色（开场、目标、过程、解释、结果、收尾），按章节检查故事链（`genre.story_spine_indices` → `Core.Editing.StoryStages`），再查刀口断句、近重复、失败重录、找东西/口水和时长软预算，打 0–100 分并给出“补回/删除”指令；
 2. **重建**：规则初剪时按指令逐轮重建，只接受审稿变好的轮次；模型初剪时保留模型的取舍，只处理有证据的局部问题；
-3. **局部返工**（`autopilot.direct_text_rework` → `Core.Editing.TextRework`）：每轮把每条严重问题单独试一遍，挑不让结构变差、又能消掉目标问题的那一条执行；新切口交回边界精修；
-4. 切点定稿后再审同一版时间轴，还有能改的就再改、再定稿，最多三轮，同一版不审两次；结果写进 `index.json` 的 `director_audit` 和剪辑计划（`plans/director-*.json`）。
+3. **局部返工**（`autopilot.direct_text_rework` → `Core.Editing.TextRework`）：每轮把每条严重问题单独试一遍，挑不让结构变差、又能消掉目标问题的那一条执行；新切口交回边界精修。
 
-golden 测试 `g_director_text.py`：16 份随机索引（含剧本章节、模型分、乱序时间轴、API 模式）的阶段标签、软预算、章节故事链、句子兜底分，48 次审稿、32 次重建、32 次局部返工的报告、日志和历史逐项相同。
+**听觉导演**（`director_multimodal` → `Core.Editing.DirectorMultimodal`，循环在 `Pipeline.AudioDirector`）：
 
-和 Python 的一处区别：章节里每句都是重录信号时，Python 选章节末句会因为空列表报错中断导演，C# 跳过这个锚点继续。
+4. **复听**：每个切口的入点和出点在每条选中音轨上都听（不抽样），预算内再听低置信度词、语义冲突、章节转折和高分句；比较切口前后的真实波形活动和词级时间，说话轨切进字里就要求外扩，游戏轨出点后还有明显音效也外扩，另查保留区间里没声音和数字削波；
+5. **修复**：只移动发现所在的那个切口，向外，修完再听；没有词级证据的弱信号修一次不好就降级交给转场，游戏声尾巴修两次不好也交给转场，每个问题最多修三次；
+6. **问题台账**（`director_issue_ledger` → `Core.Editing.DirectorIssueLedger`）：同一个问题按切口锚点（跨修复保持身份）或句子识别，完整复检覆盖后才关闭；快照存在 `索引/director_issues/<任务>.json`；
+7. **汇总**（`combine_review`）：有对白时文字和听觉各占一半，确认无对白时听觉为主；有否决、严重问题、超过 4 个重大问题、分数低于 55 或证据不全就不通过。结果写进 `index.json` 的 `director_audit` / `director_multimodal_audit` 和剪辑计划；默认不通过也继续出片（日志写明降级），`conf/settings.json` 的 `director_strict=1` 或环境变量 `SMARTCUT_DIRECTOR_STRICT=1` 时停止出片。
 
-还没做（本期后续步骤）：听觉导演（复听窗口、音频审查和返工）、视觉导演、问题台账和长期记忆、模型辅助的接缝重选。
+golden 测试：`g_director_text.py`（16 份随机索引的阶段标签、软预算、章节故事链、句子兜底分，48 次审稿、32 次重建、32 次局部返工）；`g_director_audio.py`（复听窗口、30 次逐轨波形检查、17 次汇总、6 组台账回放、返工辅助函数）；`g_director_loop.py`（在合成音轨上连续两次调用 Python 真实的 `direct_audio_rework`，时间轴、报告、修复、日志、锚点和台账快照逐项对上；波形指标允许 float32 末位差异）。
+
+和 Python 的区别：章节里每句都是重录信号时，Python 选章节末句会因为空列表报错中断导演，C# 跳过这个锚点继续；Python 的审批在导演、转场、渲染三个阶段各查一次（降级时日志重复三遍），C# 在导演结束时查一次。还没做（本期后续步骤）：视觉导演（汇总暂时不要求画面证据）、长期记忆和经验学习、模型辅助的接缝重选。
 
 ## 转场和接缝（多智能体迁移第 2 期）
 
@@ -192,7 +198,10 @@ smartcut cut 素材.mkv [--keep 75] [--mode gameplay|general] [--tracks 1,2] [--
 | `autopilot.run_one` 的阶段编排（规则版） | `Pipeline.CutPipeline` |
 | `stage.label_sentences`、`genre` 的软预算和章节故事链、`autocut.scores_of` / `fallback_scores` | `Core.Editing.StoryStages` |
 | `director_critic`（审稿、重建、review_and_rebuild、target_for_level） | `Core.Editing.DirectorCritic` |
-| `_WorkflowRun.apply_text_findings` / `direct_text_rework`、导演阶段的文字部分 | `Core.Editing.TextRework`、`Pipeline.DirectorRun` |
+| `_WorkflowRun.apply_text_findings` / `direct_text_rework`、导演阶段的流程 | `Core.Editing.TextRework`、`Pipeline.DirectorRun` |
+| `director_multimodal`（复听窗口、逐轨波形检查、证据汇总） | `Core.Editing.DirectorMultimodal` |
+| `director_issue_ledger` | `Core.Editing.DirectorIssueLedger` |
+| `_WorkflowRun.audio_review` / `direct_audio_rework` / `observe_audio_issues` / `audio_boundary_anchors` / `report_director_issues`，`apply_boundary_findings` / `settle_audio_reports` / `prepare_visual_report` / `audio_issue_key` | `Pipeline.AudioDirector`、`Core.Editing.AudioRework` |
 
 ## 素材分析（阶段 3）
 
