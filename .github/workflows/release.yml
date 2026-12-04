@@ -63,6 +63,7 @@ jobs:
           New-Item -ItemType Directory -Force staging, release | Out-Null
           Copy-Item publish/SmartCutApp.exe, publish/smartcut.exe staging/
           Copy-Item conf staging/conf -Recurse
+          Copy-Item kb staging/kb -Recurse
           Copy-Item pr_bridge staging/pr_bridge -Recurse
           Copy-Item LICENSE staging/LICENSE.txt
       - name: SBOM and third-party notices

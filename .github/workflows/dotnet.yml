@@ -1,9 +1,8 @@
 name: dotnet
 
-# The C# edition: build + tests against the reference outputs kept in the repository
-# (dotnet/tests/SmartCut.Tests/Golden), then the single-file exes. No Python here; ci.yml
-# has the job that compares C# with the live Python code. All compiling happens here,
-# never on a local machine.
+# Build + tests against the reference outputs kept in the repository
+# (dotnet/tests/SmartCut.Tests/Golden, the last outputs of the former Python edition), then
+# the single-file exes. All compiling happens here, never on a local machine.
 
 on:
   # Tags are left to release.yml, which runs this whole workflow first (workflow_call).

@@ -1,6 +1,6 @@
 ﻿; SmartCut 智能剪辑助手（C# 版）的安装包。只在 GitHub Actions 的 release 工作流里编译：
 ;   ISCC /DAppVersion=2.0.0 /DStage=<暂存目录> /DOutDir=<输出目录> SmartCut.iss
-; 暂存目录里是 SmartCutApp.exe、smartcut.exe、conf\、pr_bridge\、LICENSE.txt 和第三方说明。
+; 暂存目录里是 SmartCutApp.exe、smartcut.exe、conf\、kb\、pr_bridge\、LICENSE.txt 和第三方说明。
 ; 装到当前用户的程序目录（不要管理员权限）：程序要在自己的目录里写 conf\、models\、bin\ 和 工作目录\。
 
 #ifndef AppVersion
@@ -62,6 +62,8 @@ Source: "{#Stage}\conf\*"; DestDir: "{app}\conf"; Excludes: "terms.txt,asr_terms
 Source: "{#Stage}\conf\terms.txt"; DestDir: "{app}\conf"; Flags: onlyifdoesntexist uninsneveruninstall
 Source: "{#Stage}\conf\asr_terms.txt"; DestDir: "{app}\conf"; Flags: onlyifdoesntexist uninsneveruninstall
 Source: "{#Stage}\conf\llm.json"; DestDir: "{app}\conf"; Flags: onlyifdoesntexist uninsneveruninstall
+; 字幕校对用的术语库。
+Source: "{#Stage}\kb\*"; DestDir: "{app}\kb"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#Stage}\pr_bridge\*"; DestDir: "{app}\pr_bridge"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#Stage}\LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Stage}\THIRD_PARTY_NOTICES_DOTNET.txt"; DestDir: "{app}"; Flags: ignoreversion
