@@ -23,6 +23,7 @@ import llm_gateway
 import visual_critic
 
 NAME = "visual"
+_FRAME_FEATURES = visual_critic.frame_features
 
 
 def make_image(recipe):
@@ -150,7 +151,7 @@ def _features_of(recipes):
             image = make_image(recipes[path])
             with mock.patch.object(np, "fromfile", lambda p, dtype=None: p), \
                     mock.patch.object(cv2, "imdecode", lambda buf, flag: image):
-                cache[path] = visual_critic.frame_features.__original__(path)
+                cache[path] = _FRAME_FEATURES(path)
         return cache[path]
     return features
 
@@ -253,7 +254,6 @@ def visual_critic_prepare(report):
 
 
 def cases():
-    visual_critic.frame_features.__original__ = visual_critic.frame_features
     rng = random.Random(4242)
     recipes, pictures = _picture_cases(rng)
     reviews = _review_cases(rng, recipes)

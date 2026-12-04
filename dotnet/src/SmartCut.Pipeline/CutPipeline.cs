@@ -378,7 +378,11 @@ public sealed class CutPipeline(
         {
             stage = Stopwatch.StartNew();
             director = new DirectorRun(data, level, _api.Value.Enabled, model is not null, (string)plan["task_seed"]!, audio, selected,
-                indexDir, taskId, options.Home, Log, AddLog);
+                indexDir, taskId, options.Home, Log, AddLog,
+                (config, cut) => VisualReview.Run(ffmpeg, data.Source.Length > 0 && File.Exists(data.Source) ? data.Source : Source, data, cut,
+                    Path.Combine(indexDir, "director_visual", VisualFolder(plan, taskId)),
+                    (int)(long)config["visual_max_nodes"]!, config["visual_use_vlm"] is true, (string)config["visual_vlm_tier"]!,
+                    _api.Value.Enabled, m => Log("   " + m), cancel));
             reviewed = director.ReviewBeforeFinalise(refined);
             Done("导演审片", stage);
             cancel.ThrowIfCancellationRequested();
@@ -410,7 +414,8 @@ public sealed class CutPipeline(
         cancel.ThrowIfCancellationRequested();
 
         stage = Stopwatch.StartNew();
-        var (seams, kinds) = JudgeTransitions(data, indexDir, final, conf, ffmpeg);
+        List<object?> directives = director?.TransitionDirectives ?? [];
+        var (seams, kinds) = JudgeTransitions(data, indexDir, final, conf, ffmpeg, directives);
         var counts = new Dictionary<string, object?>();
         foreach (var (kind, count) in kinds)
         {
@@ -423,7 +428,7 @@ public sealed class CutPipeline(
             {
                 ["counts"] = counts,
                 ["seam_count"] = (long)seams.Count,
-                ["director_directed"] = 0L,
+                ["director_directed"] = (long)seams.Count(seam => seam.DirectorDirected),
             }),
         });
         string planPath = EditPlan.WriteArtifact(indexDir, "transition", plan, taskId);
@@ -434,13 +439,22 @@ public sealed class CutPipeline(
         };
     }
 
+    /// <summary>The visual review's folder name: the plan hash (or task id) cut to 16 characters.</summary>
+    private static string VisualFolder(Dictionary<string, object?> plan, string taskId)
+    {
+        object? sha = plan.GetValueOrDefault("plan_sha256");
+        string key = PyObj.Truthy(sha) ? PyObj.Str(sha) : taskId;
+        return key[..Math.Min(16, key.Length)];
+    }
+
     /// <summary>
     /// The transition stage: judge every seam from the pictures either side, the source's shot
-    /// cuts and speech nearby, then let the word guard turn fades that would swallow a word back
-    /// into cuts. No director runs in C# yet, so there are no directives.
+    /// cuts and speech nearby, mark the seams the director's visual review flagged, then let the
+    /// word guard turn fades that would swallow a word back into cuts.
     /// </summary>
     private (List<Seam> Seams, List<KeyValuePair<string, long>> Kinds) JudgeTransitions(
-        IndexData data, string indexDir, IReadOnlyList<Interval> spans, Dictionary<string, object?> conf, string ffmpeg)
+        IndexData data, string indexDir, IReadOnlyList<Interval> spans, Dictionary<string, object?> conf, string ffmpeg,
+        IEnumerable<object?> directives)
     {
         var transition = conf.GetValueOrDefault("transition") as Dictionary<string, object?> ?? new Dictionary<string, object?>();
         if (!transition.ContainsKey("audio_gap_max"))
@@ -462,7 +476,7 @@ public sealed class CutPipeline(
                 transition);
         }
         List<Interval> words = data.Words().Select(w => w.Span).ToList();
-        var kinds = Transitions.Direct(seams, spans, [], words, transition, Log);
+        var kinds = Transitions.Direct(seams, spans, directives, words, transition, Log);
         return (seams, kinds);
     }
 

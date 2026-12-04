@@ -16,12 +16,13 @@ public sealed class DirectorReviewFailed(string message) : Exception(message);
 /// cut as a story and rebuild or locally repair it, relisten to every cut edge on every selected
 /// track and move the cuts the audio rejects, keep going while text and audio still change the
 /// timeline, then — after cut-point finalisation — review the frozen timeline until text and
-/// audio agree on one revision, and combine the evidence into a verdict. The visual review and
-/// the long-term memory are later steps of the migration; the verdict does not require visuals.
+/// audio agree on one revision, look at the key pictures of the final cut, and combine the
+/// evidence into a verdict. Hard picture jumps become directives for the transition stage.
 /// </summary>
 public sealed class DirectorRun
 {
-    private const int ReworkRounds = 10;
+    private readonly int ReworkRounds;
+    private readonly bool _audioRequired;
 
     private readonly IndexData _index;
     private readonly Dictionary<string, object?> _data;
@@ -46,10 +47,17 @@ public sealed class DirectorRun
     private long _progressTotal;
     private string _revision = "";
     private bool _stable;
+    private readonly Func<Dictionary<string, object?>, IReadOnlyList<Interval>, Dictionary<string, object?>>? _visualReview;
+    private Dictionary<string, object?>? _visualReport;
 
     public DirectorRun(IndexData data, string level, bool apiEnabled, bool modelEditor, string taskSeed, AudioEvidence? audio,
-        IReadOnlyList<int> selected, string indexDir, string taskId, string home, Action<string> log, Action<string> addLog)
+        IReadOnlyList<int> selected, string indexDir, string taskId, string home, Action<string> log, Action<string> addLog,
+        Func<Dictionary<string, object?>, IReadOnlyList<Interval>, Dictionary<string, object?>>? visualReview = null)
     {
+        _visualReview = visualReview;
+        Config = DirectorMemoryConfig.Load(home);
+        ReworkRounds = (int)(long)Config["director_text_rework_rounds"]!;
+        _audioRequired = Config["audio_review_enabled"] is true;
         _index = data;
         _data = data.Data;
         _level = level;
@@ -73,11 +81,19 @@ public sealed class DirectorRun
                 File.WriteAllText(temp, PyJson.DumpsIndented(snapshot, 2), new UTF8Encoding(false));
                 File.Move(temp, ledgerPath, overwrite: true);
             },
-            enabled: audio is not null);
+            enabled: audio is not null && _audioRequired,
+            reworkRounds: (int)(long)Config["director_audio_rework_rounds"]!,
+            maxWindows: (int)(long)Config["director_max_review_windows"]!);
     }
 
     /// <summary>What the director changed, in the plan's director_modifications form.</summary>
     public List<object?> Modifications { get; } = [];
+
+    /// <summary>conf/director_memory.json as memory_config.load_config reads it.</summary>
+    public Dictionary<string, object?> Config { get; }
+
+    /// <summary>The visual review's transition directives (choose_safe_transition at hard picture jumps).</summary>
+    public List<object?> TransitionDirectives { get; private set; } = [];
 
     private double? Target => PyObj.Float(_audit.GetValueOrDefault("target_seconds"));
 
@@ -138,7 +154,7 @@ public sealed class DirectorRun
     /// <summary>Everything before finalisation; returns the timeline to finalise.</summary>
     public List<Interval> ReviewBeforeFinalise(IReadOnlyList<Interval> input)
     {
-        _log("⑤ 导演：按剧情审稿，并同步复听真实音频（关键画面检查还在迁移）…");
+        _log("⑤ 导演：按剧情审稿，并同步复听真实音频、检查关键画面…");
         List<Interval> spans = input.ToList();
         List<Interval> inputSpans = spans.ToList();
         if (_textApplicable)
@@ -311,26 +327,46 @@ public sealed class DirectorRun
             ["segments"] = (long)spans.Count,
             ["duration"] = Py.Round(Py.Sum(spans.Select(s => s.End - s.Start)), 6),
         };
-        Combine(cutFinal);
+        Combine(cutFinal, spans);
         return (spans, cutFinal);
     }
 
-    private void Combine(Dictionary<string, object?> cutFinal)
+    private void Combine(Dictionary<string, object?> cutFinal, List<Interval> spans)
     {
-        bool audioRequired = _audio is not null;
-        _multimodal = DirectorMultimodal.CombineReview(_textReport, _audioReports, null, audioRequired, requireVisual: false,
+        bool audioRequired = _audioRequired;
+        bool visualEnabled = _visualReview is not null && Config["visual_review_enabled"] is true;
+        string? visualError = null;
+        Dictionary<string, object?>? visual = null;
+        if (visualEnabled)
+        {
+            try
+            {
+                visual = _visualReview!(Config, spans);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                visualError = $"{ex.GetType().Name}: {(ex.Message.Length > 180 ? ex.Message[..180] : ex.Message)}";
+                _log("   导演视觉证据失败：" + visualError);
+            }
+        }
+        (_visualReport, TransitionDirectives) = SmartCut.Core.Editing.AudioRework.PrepareVisualReport(visual);
+        if (_visualReport is not null)
+        {
+            _visualReport["timeline_revision"] = _revision;
+        }
+        _multimodal = DirectorMultimodal.CombineReview(_textReport, _audioReports, _visualReport, audioRequired, requireVisual: visualEnabled,
             textApplicable: _textApplicable, expectedAudioWindows: _windows, expectedTimelineRevision: _revision);
         bool passed = _multimodal["passed"] is true;
         _multimodal["status"] = passed ? "passed" : "needs_rework";
         _multimodal["review_windows"] = _windows.Select(w => (object?)w).ToList();
         _multimodal["audio_error"] = _audioError;
-        _multimodal["visual_error"] = null;
+        _multimodal["visual_error"] = visualError;
         _multimodal["boundary_closure"] = cutFinal.GetValueOrDefault("boundary_closure");
         _multimodal["timeline_revision"] = _revision;
         _multimodal["timeline_frozen"] = _stable;
         _multimodal["long_term_context"] = new List<object?>();
-        _multimodal["transition_directives"] = new List<object?>();
-        _multimodal["visual_review"] = "not_ported";
+        _multimodal["transition_directives"] = TransitionDirectives;
+        _audioDirector.ObserveIssues("visual", DirectorMultimodal.VisualFindings(_visualReport), spans, complete: visualError is null);
         List<Dictionary<string, object?>> gate = PyObj.Items(_multimodal["findings"]).OfType<Dictionary<string, object?>>()
             .Where(row => row.GetValueOrDefault("modality") as string == "container"
                           || row.GetValueOrDefault("type") as string is "text_evidence_missing" or "audio_evidence_missing"
@@ -359,7 +395,7 @@ public sealed class DirectorRun
         ["multimodal_score"] = (_multimodal.GetValueOrDefault("scores") as Dictionary<string, object?>)?.GetValueOrDefault("final"),
         ["passed"] = _multimodal.GetValueOrDefault("passed") is true,
         ["audio_reports"] = (long)_audioReports.Count,
-        ["visual_nodes"] = 0L,
+        ["visual_nodes"] = _visualReport?.GetValueOrDefault("node_count") ?? 0L,
         ["auto_learning_eligible"] = _multimodal.GetValueOrDefault("auto_learning_eligible"),
         ["timeline_revision"] = _revision,
         ["timeline_frozen"] = _stable,

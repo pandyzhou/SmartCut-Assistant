@@ -50,9 +50,10 @@ public static class FrameGrabber
     /// parallel; GPU decoding first, then plain decoding; null where neither gave a frame.
     /// </summary>
     public static Dictionary<double, BgrFrame?> Grab(string ffmpeg, string source, MediaInfo media, IEnumerable<double> times,
-        int width = 160, int workers = 8, CancellationToken cancel = default)
+        int width = 160, int workers = 8, CancellationToken cancel = default, string? scaleFlags = null)
     {
         var (w, h) = ScaledSize(media, width);
+        string scale = scaleFlags is null ? $"scale={w}:{h}" : $"scale={w}:{h}:flags={scaleFlags}";
         IReadOnlyList<string> hw = HwaccelArgs(ffmpeg);
         var result = new ConcurrentDictionary<double, BgrFrame?>();
         var options = new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, workers), CancellationToken = cancel };
@@ -73,7 +74,7 @@ public static class FrameGrabber
             List<string> tail =
             [
                 "-ss", Py.FormatFixed(t, 3), "-i", source, "-frames:v", "1",
-                "-vf", $"scale={w}:{h}", "-f", "rawvideo", "-pix_fmt", "bgr24", "pipe:1",
+                "-vf", scale, "-f", "rawvideo", "-pix_fmt", "bgr24", "pipe:1",
             ];
             List<string> head = ["-hide_banner", "-loglevel", "error", "-nostdin"];
             BgrFrame? frame = null;
