@@ -186,7 +186,7 @@ public static class BgmMath
         int headEnd = Math.Max(2, (int)(sm.Length * headFrac));
         int tailStart = Math.Min(sm.Length - 2, (int)(sm.Length * (1.0 - tailFrac)));
         int cutIn = ArgMin(sm, 0, headEnd);
-        int cutOut = ArgMin(sm, tailStart, sm.Length);
+        int cutOut = tailStart + ArgMin(sm, tailStart, sm.Length);
         double tIn = cutIn > 0 ? tt[cutIn] : 0.0;
         double tOut = cutOut < tt.Length ? tt[cutOut] : n / (double)sr;
         if (tOut - tIn < minKeep * n / sr)
