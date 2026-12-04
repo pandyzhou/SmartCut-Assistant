@@ -445,7 +445,7 @@ public static class RenderCommand
         return (result, graph + "\n");
     }
 
-    private static string TrackKind(IReadOnlyDictionary<string, object?>? kinds, int track)
+    internal static string TrackKind(IReadOnlyDictionary<string, object?>? kinds, int track)
     {
         if (kinds is null)
         {
@@ -455,7 +455,7 @@ public static class RenderCommand
         return row is Dictionary<string, object?> map && map.TryGetValue("kind", out object? kind) ? PyObj.Str(kind) : "";
     }
 
-    private static object? Get(IReadOnlyDictionary<string, object?> map, string key, object? fallback) =>
+    internal static object? Get(IReadOnlyDictionary<string, object?> map, string key, object? fallback) =>
         map.TryGetValue(key, out object? value) ? value : fallback;
 
     /// <summary>float(r.get(key, fallback) or orElse).</summary>

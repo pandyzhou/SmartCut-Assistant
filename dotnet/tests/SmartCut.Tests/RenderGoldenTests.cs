@@ -107,12 +107,13 @@ public class RenderGoldenTests
         string kind = items[0].GetString()!;
         double At(int i, double fallback) => items.Count > i ? GoldenData.Number(items[i]) : fallback;
         Interval Span(int i) => new(GoldenData.Number(items[i][0]), GoldenData.Number(items[i][1]));
+        double? Audio() => items.Count > 3 && items[3].ValueKind == JsonValueKind.Number ? GoldenData.Number(items[3]) : null;
         return kind switch
         {
             "trim" => (RenderPiece)new TrimPiece(At(1, 0), At(2, 0), items.Count > 3 ? items[3].GetString()! : "", At(4, 0.30), At(5, 0.16), At(6, 0.0), At(7, 0.0)),
             "chapter" => new ChapterPiece(At(1, 0)),
-            "bridge" => new BridgePiece(Span(1), Span(2)),
-            "audio_bridge" => new AudioBridgePiece(Span(1), Span(2)),
+            "bridge" => new BridgePiece(Span(1), Span(2), Audio()),
+            "audio_bridge" => new AudioBridgePiece(Span(1), Span(2), Audio()),
             _ => throw new InvalidDataException("未知片段：" + kind),
         };
     }).ToList();

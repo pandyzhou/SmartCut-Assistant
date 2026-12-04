@@ -247,6 +247,44 @@ public sealed class IndexData(Dictionary<string, object?> data)
         return found.Count > 0 ? found : selected.Take(1).ToList();
     }
 
+    /// <summary>analysis.runs: the speech runs the transition judge's _voice_near reads (rows with two numbers).</summary>
+    public List<Interval> SpeechRuns()
+    {
+        var analysis = Data.GetValueOrDefault("analysis") as Dictionary<string, object?>;
+        var runs = new List<Interval>();
+        foreach (object? run in PyObj.Items(analysis?.GetValueOrDefault("runs")))
+        {
+            if (run is List<object?> { Count: 2 } items && PyObj.Float(items[0]) is double a && PyObj.Float(items[1]) is double b)
+            {
+                runs.Add(new Interval(a, b));
+            }
+        }
+        return runs;
+    }
+
+    /// <summary>Every word of data["segment_evidence"] with numeric times, as the render seam prechecks collect them.</summary>
+    public List<Interval> EvidenceWordTimes()
+    {
+        var words = new List<Interval>();
+        foreach (object? segment in PyObj.Items(Data.GetValueOrDefault("segment_evidence")))
+        {
+            if (segment is not Dictionary<string, object?> row)
+            {
+                continue;
+            }
+            foreach (object? item in PyObj.Items(row.GetValueOrDefault("words")))
+            {
+                if (item is Dictionary<string, object?> word
+                    && word.TryGetValue("start", out object? s) && PyObj.Float(s) is double start
+                    && word.TryGetValue("end", out object? e) && PyObj.Float(e) is double end)
+                {
+                    words.Add(new Interval(start, end));
+                }
+            }
+        }
+        return words;
+    }
+
     /// <summary>visual_boundaries: picture changes near the cuts and the activity run edges.</summary>
     public List<VisualBoundary> VisualBoundaries(IEnumerable<Interval> spans)
     {

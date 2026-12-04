@@ -20,11 +20,14 @@ public sealed record TrimPiece(
     double EqHead = 0.0,
     double EqTail = 0.0) : RenderPiece("trim");
 
-/// <summary>A crossfade: the end of Left (outgoing) under the start of Right (incoming), picture and sound.</summary>
-public sealed record BridgePiece(Interval Left, Interval Right) : RenderPiece("bridge");
+/// <summary>
+/// A crossfade: the end of Left (outgoing) under the start of Right (incoming), picture and
+/// sound. AudioDuration (the tuple's fourth item) may make the sound crossfade shorter.
+/// </summary>
+public sealed record BridgePiece(Interval Left, Interval Right, double? AudioDuration = null) : RenderPiece("bridge");
 
-/// <summary>A hard picture cut to Right with the sound crossfaded from Left.</summary>
-public sealed record AudioBridgePiece(Interval Left, Interval Right) : RenderPiece("audio_bridge");
+/// <summary>A hard picture cut to Right with the sound crossfaded from Left over AudioDuration.</summary>
+public sealed record AudioBridgePiece(Interval Left, Interval Right, double? AudioDuration = null) : RenderPiece("audio_bridge");
 
 /// <summary>A synthetic chapter card with no source media.</summary>
 public sealed record ChapterPiece(double Duration) : RenderPiece("chapter");

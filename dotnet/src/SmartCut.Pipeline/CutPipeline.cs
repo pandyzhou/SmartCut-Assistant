@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using SmartCut.Analyze;
 using SmartCut.Core;
+using SmartCut.Core.Render;
 using SmartCut.Core.Asr;
 using SmartCut.Core.Editing;
 using SmartCut.Core.Premiere;
@@ -77,7 +78,11 @@ public sealed record EditOutcome(
     string PlanPath,
     Dictionary<string, object?> CutFinal,
     IReadOnlyList<string> Logs,
-    IReadOnlyList<(string Stage, double Seconds)> Stages);
+    IReadOnlyList<(string Stage, double Seconds)> Stages)
+{
+    /// <summary>The transition the role chose at every seam (hard cut, short video fade or crossfade).</summary>
+    public IReadOnlyList<Seam> Seams { get; init; } = [];
+}
 
 /// <summary>A rendered edit: the video, its subtitles and the task report.</summary>
 public sealed record RenderOutcome(string Video, double Minutes, string? Subtitles, int SubtitleCount, string Report, IReadOnlyDictionary<string, string> Stems);
@@ -366,21 +371,63 @@ public sealed class CutPipeline(
         {
             throw new InvalidOperationException("切点定稿后没有可交付的片段");
         }
-        long seams = Math.Max(0, final.Count - 1);
+        Log($"   定稿：{final.Count} 段，成片 {Py.FormatFixed(CutSteps.Total(final) / 60.0, 1)} 分钟（原片 {Py.FormatFixed(data.Duration / 60.0, 1)} 分钟）");
+        Done("切点定稿", stage);
+        cancel.ThrowIfCancellationRequested();
+
+        stage = Stopwatch.StartNew();
+        var (seams, kinds) = JudgeTransitions(data, indexDir, final, conf, ffmpeg);
+        var counts = new Dictionary<string, object?>();
+        foreach (var (kind, count) in kinds)
+        {
+            counts[kind] = count;
+        }
         plan = EditPlan.Extend(plan, new Dictionary<string, object?>
         {
             ["final_render_spans"] = final,
             ["evidence"] = WithEvidence(plan, "transition", new Dictionary<string, object?>
             {
-                ["counts"] = seams > 0 ? new Dictionary<string, object?> { ["cut"] = seams } : new Dictionary<string, object?>(),
-                ["seam_count"] = seams,
+                ["counts"] = counts,
+                ["seam_count"] = (long)seams.Count,
                 ["director_directed"] = 0L,
             }),
         });
         string planPath = EditPlan.WriteArtifact(indexDir, "transition", plan, taskId);
-        Log($"   定稿：{final.Count} 段，成片 {Py.FormatFixed(CutSteps.Total(final) / 60.0, 1)} 分钟（原片 {Py.FormatFixed(data.Duration / 60.0, 1)} 分钟），全部硬切");
-        Done("切点定稿", stage);
-        return new EditOutcome(Source, indexDir, data, conf, keepRatio, level, mode, selected, semantic, refined, final, plan, planPath, cutFinal, logs, _stages.ToList());
+        Done("转场", stage);
+        return new EditOutcome(Source, indexDir, data, conf, keepRatio, level, mode, selected, semantic, refined, final, plan, planPath, cutFinal, logs, _stages.ToList())
+        {
+            Seams = seams,
+        };
+    }
+
+    /// <summary>
+    /// The transition stage: judge every seam from the pictures either side, the source's shot
+    /// cuts and speech nearby, then let the word guard turn fades that would swallow a word back
+    /// into cuts. No director runs in C# yet, so there are no directives.
+    /// </summary>
+    private (List<Seam> Seams, List<KeyValuePair<string, long>> Kinds) JudgeTransitions(
+        IndexData data, string indexDir, IReadOnlyList<Interval> spans, Dictionary<string, object?> conf, string ffmpeg)
+    {
+        var transition = conf.GetValueOrDefault("transition") as Dictionary<string, object?> ?? new Dictionary<string, object?>();
+        if (!transition.ContainsKey("audio_gap_max"))
+        {
+            transition = new Dictionary<string, object?>(transition) { ["audio_gap_max"] = 2.0 };
+        }
+        var seams = new List<Seam>();
+        if (spans.Count > 1)
+        {
+            MediaInfo media = MediaProbe.Probe(Source, ffmpeg);
+            List<double> shots = FrameGrabber.ShotCuts(ffmpeg, Source, media, indexDir, Log, cancel);
+            seams = Transitions.Judge(
+                spans,
+                times => FrameGrabber.Grab(ffmpeg, Source, media, times, cancel: cancel),
+                shots,
+                data.SpeechRuns(),
+                transition);
+        }
+        List<Interval> words = data.Words().Select(w => w.Span).ToList();
+        var kinds = Transitions.Direct(seams, spans, [], words, transition, Log);
+        return (seams, kinds);
     }
 
     /// <summary>Renders the frozen timeline (stage ⑦) and writes its subtitles and task report (stage ⑧).</summary>
@@ -397,7 +444,9 @@ public sealed class CutPipeline(
         Log("⑦ 渲染器：输出成片、字幕时间线和音频混合…");
         var render = (Dictionary<string, object?>)edit.Conf["render"]!;
         MediaInfo media = MediaProbe.Probe(Source, ffmpeg);
-        RenderResult result = Renderer.Render(Source, edit.Spans, video, render, ffmpeg, Tracks, edit.Index.TrackKinds, media, Log, progress, cancel);
+        var transition = edit.Conf.GetValueOrDefault("transition") as Dictionary<string, object?> ?? new Dictionary<string, object?>();
+        RenderResult result = Renderer.Render(Source, edit.Spans, video, render, ffmpeg, Tracks, edit.Index.TrackKinds, media, Log, progress, cancel,
+            edit.Seams, transition, edit.Index.EvidenceWordTimes());
         if (!File.Exists(result.Output) || new FileInfo(result.Output).Length <= 0)
         {
             throw new InvalidOperationException("出片流程返回成功，但没有生成有效文件：" + result.Output);

@@ -64,7 +64,12 @@ public class CutPipelineTests
         RenderOutcome done = pipeline.Render(edit);
         logs = string.Join("\n", log);
         MediaInfo video = MediaProbe.Probe(done.Video, ffmpeg);
-        Assert.True(Math.Abs(video.Duration - kept) < 0.2, $"成片 {video.Duration} 秒，保留段合计 {kept} 秒\n{logs}");
+        // Crossfades and sound glue overlap both sides, so the video is the kept spans less those overlaps.
+        double rendered = done.Minutes * 60.0;
+        Assert.True(Math.Abs(video.Duration - rendered) < 0.2, $"成片 {video.Duration} 秒，时间轴 {rendered} 秒\n{logs}");
+        Assert.True(rendered <= kept + 0.01 && rendered > kept - (0.5 * edit.Seams.Count) - 0.01, $"时间轴 {rendered} 秒，保留段合计 {kept} 秒\n{logs}");
+        Assert.Equal(edit.Spans.Count - 1, edit.Seams.Count);
+        Assert.Contains(log, line => line.StartsWith("⑥ 转场：", StringComparison.Ordinal));
         Assert.Equal(1920, video.Width);
         Assert.Equal(1080, video.Height);
         Assert.Single(video.AudioStreams); // conf\autocut.json mixes its render.tracks [0, 1] into one stream
