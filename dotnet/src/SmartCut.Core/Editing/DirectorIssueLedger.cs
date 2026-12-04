@@ -126,7 +126,7 @@ public sealed class DirectorIssueLedger
         }
         // sorted(set(...), key=str): distinct by value, ordered by str().
         List<object?> indices = Values(finding.GetValueOrDefault("indices")).DistinctBy(Json).OrderBy(S, StringComparer.Ordinal).ToList();
-        List<object?> events = Values(finding.GetValueOrDefault("event_ids")).Select(v => (object?)S(v)).Distinct().Order(StringComparer.Ordinal).ToList();
+        List<object?> events = Values(finding.GetValueOrDefault("event_ids")).Select(S).Distinct().Order(StringComparer.Ordinal).Select(v => (object?)v).ToList();
         List<object?> refs = PyObj.Items(finding.GetValueOrDefault("evidence_refs")).Select(S)
             .Where(r => !(r.StartsWith("text_issue:", StringComparison.Ordinal) || r.StartsWith("review:", StringComparison.Ordinal)
                           || r.StartsWith("source_timeline:", StringComparison.Ordinal) || r.StartsWith("timeline:", StringComparison.Ordinal)))
