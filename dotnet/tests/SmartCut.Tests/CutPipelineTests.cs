@@ -141,7 +141,7 @@ public class CutPipelineTests
         process.WaitForExit();
         Assert.True(process.ExitCode == 0, stderr);
         using JsonDocument verdict = JsonDocument.Parse(stdout.Trim().Split('\n')[^1]);
-        Assert.Equal(3, verdict.RootElement.GetArrayLength());
+        Assert.Equal(plans.Count(p => p.Contains('-')), verdict.RootElement.GetArrayLength());
         foreach (JsonElement row in verdict.RootElement.EnumerateArray())
         {
             Assert.True(row.GetProperty("seed").GetBoolean() && row.GetProperty("sha").GetBoolean(), $"Python 不认 C# 计划的哈希：{row}");
