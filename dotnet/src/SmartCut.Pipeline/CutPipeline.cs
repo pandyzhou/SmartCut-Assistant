@@ -249,7 +249,7 @@ public sealed class CutPipeline(
         Done("编剧", stage);
     }
 
-    /// <summary>Analysis, the script and the edit, up to the frozen timeline (autopilot's stages ① to ⑥ minus the director).</summary>
+    /// <summary>Analysis, the script and the edit, up to the frozen timeline (autopilot's stages ① to ⑥; the director reviews the text only so far).</summary>
     public EditOutcome Edit()
     {
         if (!File.Exists(Source))
@@ -371,9 +371,34 @@ public sealed class CutPipeline(
         Done("边界精修", stage);
         cancel.ThrowIfCancellationRequested();
 
+        DirectorRun? director = null;
+        List<Interval> reviewed = refined;
+        if (EditConfig.StoryStructure(mode) && refined.Count > 0
+            && PyObj.Truthy(data["analysis"]) && (data.HasSegments || data.ConfirmedNoDialogue))
+        {
+            stage = Stopwatch.StartNew();
+            director = new DirectorRun(data, level, _api.Value.Enabled, model is not null, (string)plan["task_seed"]!, audio, selected, Log, AddLog);
+            reviewed = director.ReviewText(refined);
+            Done("导演审片（文字）", stage);
+            cancel.ThrowIfCancellationRequested();
+        }
+
         stage = Stopwatch.StartNew();
         Log("⑥ 切点定稿：长停顿、无对白遮罩、词/句/波形/帧收边…");
-        var (final, cutFinal) = CutSteps.FinalizeCutPoints(data, refined, keepRatio, audio, selected, logs, Log);
+        var (final, cutFinal) = CutSteps.FinalizeCutPoints(data, reviewed, keepRatio, audio, selected, logs, Log);
+        if (director is not null)
+        {
+            (final, cutFinal) = director.FinalReview(final, cutFinal,
+                spans => CutSteps.FinalizeCutPoints(data, spans, keepRatio, audio, selected, logs, Log));
+            plan = EditPlan.Extend(plan, new Dictionary<string, object?>
+            {
+                ["refined_spans"] = final,
+                ["director_modifications"] = director.Modifications,
+                ["evidence"] = WithEvidence(plan, "director", director.Evidence()),
+            });
+            EditPlan.WriteArtifact(indexDir, "director", plan, taskId);
+            director.SaveAudit(Path.Combine(indexDir, "index.json"));
+        }
         if (final.Count == 0)
         {
             throw new InvalidOperationException("切点定稿后没有可交付的片段");

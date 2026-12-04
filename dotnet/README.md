@@ -96,6 +96,21 @@ golden 测试 `g_script_writer.py`：14 组事件时间轴（乱序、重叠、�
 
 和 Python 的一处区别：模型的回答里没有“摘要”这一行时，Python 会因为类型错误中断，C# 把它当成空摘要继续。
 
+## 导演审片（多智能体迁移第 3 期，进行中）
+
+游戏实况模式、索引完整时，边界精修和切点定稿之间多了“⑤ 导演”。这一版先做**文字导演**：
+
+1. **剧情审稿**（`director_critic` → `Core.Editing.DirectorCritic`）：给每句标结构角色（开场、目标、过程、解释、结果、收尾），按章节检查故事链（`genre.story_spine_indices` → `Core.Editing.StoryStages`），再查刀口断句、近重复、失败重录、找东西/口水和时长软预算，打 0–100 分并给出“补回/删除”指令；
+2. **重建**：规则初剪时按指令逐轮重建，只接受审稿变好的轮次；模型初剪时保留模型的取舍，只处理有证据的局部问题；
+3. **局部返工**（`autopilot.direct_text_rework` → `Core.Editing.TextRework`）：每轮把每条严重问题单独试一遍，挑不让结构变差、又能消掉目标问题的那一条执行；新切口交回边界精修；
+4. 切点定稿后再审同一版时间轴，还有能改的就再改、再定稿，最多三轮，同一版不审两次；结果写进 `index.json` 的 `director_audit` 和剪辑计划（`plans/director-*.json`）。
+
+golden 测试 `g_director_text.py`：16 份随机索引（含剧本章节、模型分、乱序时间轴、API 模式）的阶段标签、软预算、章节故事链、句子兜底分，48 次审稿、32 次重建、32 次局部返工的报告、日志和历史逐项相同。
+
+和 Python 的一处区别：章节里每句都是重录信号时，Python 选章节末句会因为空列表报错中断导演，C# 跳过这个锚点继续。
+
+还没做（本期后续步骤）：听觉导演（复听窗口、音频审查和返工）、视觉导演、问题台账和长期记忆、模型辅助的接缝重选。
+
 ## 转场和接缝（多智能体迁移第 2 期）
 
 切点定稿之后多了一个**转场**阶段（Python 的 `⑥ 转场`），出片时按它的结果走：
@@ -175,6 +190,9 @@ smartcut cut 素材.mkv [--keep 75] [--mode gameplay|general] [--tracks 1,2] [--
 | `index.index_freshness` | `Pipeline.IndexFreshness` |
 | `pr_workflow.run`、`bridge_worker.smart_edit`、`sync_server.find_index` / `allocate_project_paths` | `Pipeline.PremiereSmartEdit` |
 | `autopilot.run_one` 的阶段编排（规则版） | `Pipeline.CutPipeline` |
+| `stage.label_sentences`、`genre` 的软预算和章节故事链、`autocut.scores_of` / `fallback_scores` | `Core.Editing.StoryStages` |
+| `director_critic`（审稿、重建、review_and_rebuild、target_for_level） | `Core.Editing.DirectorCritic` |
+| `_WorkflowRun.apply_text_findings` / `direct_text_rework`、导演阶段的文字部分 | `Core.Editing.TextRework`、`Pipeline.DirectorRun` |
 
 ## 素材分析（阶段 3）
 

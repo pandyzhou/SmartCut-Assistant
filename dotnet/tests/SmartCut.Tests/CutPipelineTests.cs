@@ -59,6 +59,12 @@ public class CutPipelineTests
         Assert.Contains(plans, p => p.StartsWith("editor-", StringComparison.Ordinal));
         Assert.Contains(plans, p => p.StartsWith("boundary-", StringComparison.Ordinal));
         Assert.Contains(plans, p => p.StartsWith("transition-", StringComparison.Ordinal));
+        if (log.Any(line => line.StartsWith("⑤ 导演", StringComparison.Ordinal)))
+        {
+            // Gameplay mode: the director reviewed the text, wrote its plan and its audit into the index.
+            Assert.Contains(plans, p => p.StartsWith("director-", StringComparison.Ordinal));
+            Assert.Contains("director_audit", File.ReadAllText(Path.Combine(index, "index.json"), Encoding.UTF8), StringComparison.Ordinal);
+        }
         Assert.Contains("source.sha256.json", plans);
 
         RenderOutcome done = pipeline.Render(edit);
