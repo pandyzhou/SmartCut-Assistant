@@ -99,7 +99,7 @@ internal static class BridgeClient
 }
 
 /// <summary>A worker that never starts Python: commands answer from a table, the smart edit plays a script.</summary>
-internal sealed class FakeWorker : IPythonWorker
+internal sealed class FakeWorker : IBridgeWorker
 {
     public List<Dictionary<string, object?>> SmartEditScript { get; } = [];
 
@@ -136,7 +136,7 @@ internal sealed class TestBridge : IDisposable
         Directory.CreateDirectory(Home);
         Worker = worker ?? new FakeWorker();
         Token = token;
-        Host = BridgeHost.Start(new BridgeOptions(Home, 0, SessionPath: Path.Combine(Root, "bridge-session.json"), Token: token, Worker: Worker));
+        Host = BridgeHost.Start(new BridgeOptions(Home, Worker, 0, SessionPath: Path.Combine(Root, "bridge-session.json"), Token: token));
     }
 
     public string Root { get; }

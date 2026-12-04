@@ -147,43 +147,6 @@ public class AppSettingsTests
 
         // Where Python is there, its settings reader must get the same key back.
         string? repo = Environment.GetEnvironmentVariable("SMARTCUT_REPO");
-        if (!PythonEdition.TryGet(out string interpreter) || string.IsNullOrEmpty(repo))
-        {
-            return;
-        }
-        string script = Path.Combine(folder.Path, "read_key.py");
-        File.WriteAllText(script, """
-            import json, sys
-            sys.path.insert(0, sys.argv[1])
-            import llm_config
-            s = llm_config.api_settings(base_dir=sys.argv[2])
-            sys.stdout.write(json.dumps({k: s[k] for k in ("provider", "base_url", "api_key", "model", "timeout")}, ensure_ascii=False))
-            """, new UTF8Encoding(false));
-        var info = new ProcessStartInfo(interpreter)
-        {
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            StandardOutputEncoding = Encoding.UTF8,
-        };
-        info.ArgumentList.Add(script);
-        info.ArgumentList.Add(repo);
-        info.ArgumentList.Add(folder.Path);
-        info.Environment["PYTHONUTF8"] = "1";
-        foreach (string name in new[] { "SMARTCUT_AI_PROVIDER", "SMARTCUT_AI_BASE_URL", "SMARTCUT_AI_API_KEY", "SMARTCUT_AI_MODEL", "SMARTCUT_AI_TIMEOUT", "SMARTCUT_HOME" })
-        {
-            info.Environment.Remove(name);
-        }
-        using Process process = Process.Start(info)!;
-        string stdout = process.StandardOutput.ReadToEnd();
-        string stderr = process.StandardError.ReadToEnd();
-        process.WaitForExit();
-        Assert.True(process.ExitCode == 0, stderr);
-        using JsonDocument doc = JsonDocument.Parse(stdout);
-        Assert.Equal("deepseek", doc.RootElement.GetProperty("provider").GetString());
-        Assert.Equal(secret, doc.RootElement.GetProperty("api_key").GetString());
-        Assert.Equal("deepseek-chat", doc.RootElement.GetProperty("model").GetString());
-        Assert.Equal(120, doc.RootElement.GetProperty("timeout").GetInt32());
     }
 
     [Fact]

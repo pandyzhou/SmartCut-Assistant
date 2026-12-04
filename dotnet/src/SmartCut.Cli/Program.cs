@@ -17,16 +17,13 @@ const string Usage = """
 
     命令：
       version    显示版本
-      bridge     启动 Premiere 桥（替代 sync_server.py）
+      bridge     启动 Premiere 桥
                  --home 目录          SmartCut 所在目录（默认 SMARTCUT_HOME 或当前目录）
                  --port 端口          默认 SMARTCUT_BRIDGE_PORT 或 17890
-                 --python 程序        运行 bridge_worker.py 的 Python（默认 .venv 里的）
-                 --python-run-script  Python 程序是打包版 SmartCut（用 --run-script 跑脚本）
                  --parent-pid 进程号  这个进程退出时桥也退出
-                 --python-edit        完整智能剪辑改回 Python（默认用 C# 流水线）
       probe      列出媒体文件的音轨并测电平：smartcut probe 文件 [--home 目录]
       ffmpeg     检查 FFmpeg，缺了就下载固定版本并校验：smartcut ffmpeg [--home 目录]
-      analyze    分析素材、写出索引（替代 index.py）：smartcut analyze 文件 --out 索引目录
+      analyze    分析素材、写出索引：smartcut analyze 文件 --out 索引目录
                  [--home 目录] [--step 2] [--backend-signature 签名]
       cut        剪辑并出片：smartcut cut 文件
                  分析（索引还新鲜就复用）→ 初剪 → 停顿裁剪和收边 → 成片 + 字幕
@@ -37,9 +34,6 @@ const string Usage = """
                  [--editor auto|rule|model] [--backend-signature 签名]
       llm        本地大模型的运行库：smartcut llm setup [--home 目录]
                  下载并校验 llama.cpp（b12559，有 N 卡时带 CUDA 版）到 bin\llama\
-
-    桥的完整智能剪辑默认走 C# 流水线；设环境变量 SMARTCUT_SMART_EDIT=python（或 bridge 加 --python-edit）
-    就改回 Python。
     """;
 
 string version = typeof(Program).Assembly
@@ -78,10 +72,7 @@ static int RunBridge(string[] options)
 {
     string home = Environment.GetEnvironmentVariable("SMARTCUT_HOME") is { Length: > 0 } envHome ? envHome : Environment.CurrentDirectory;
     int port = int.TryParse(Environment.GetEnvironmentVariable("SMARTCUT_BRIDGE_PORT"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int envPort) ? envPort : 17890;
-    string? python = null;
-    bool runScript = false;
     int? parentPid = null;
-    bool dotnetEdit = !string.Equals(Environment.GetEnvironmentVariable("SMARTCUT_SMART_EDIT")?.Trim(), "python", StringComparison.OrdinalIgnoreCase);
     for (int i = 0; i < options.Length; i++)
     {
         string option = options[i];
@@ -96,21 +87,11 @@ static int RunBridge(string[] options)
                 case "--port":
                     port = int.Parse(Next(), CultureInfo.InvariantCulture);
                     break;
-                case "--python":
-                    python = Next();
-                    break;
-                case "--python-run-script":
-                    runScript = true;
-                    break;
                 case "--parent-pid":
                     parentPid = int.Parse(Next(), CultureInfo.InvariantCulture);
                     break;
                 case "--dotnet-edit":
-                    dotnetEdit = true;
-                    break;
-                case "--python-edit":
-                    dotnetEdit = false;
-                    break;
+                    break; // the only smart edit there is; kept so older launch lines still work
                 default:
                     Console.Error.WriteLine($"未知选项：{option}");
                     return 2;
@@ -127,21 +108,11 @@ static int RunBridge(string[] options)
     try
     {
         string bridgeHome = Path.GetFullPath(home);
-        // Every panel route runs in C#; only the full smart edit can still go to Python (--python-edit).
-        Action<Action<Dictionary<string, object?>>> smartEdit;
-        if (dotnetEdit)
-        {
-            // Model download messages go to the panel's job log like every other step.
-            smartEdit = emit => PremiereSmartEdit.Run(
-                bridgeHome, () => Recognizer(bridgeHome, line => emit(new Dictionary<string, object?> { ["log"] = line })), emit);
-        }
-        else
-        {
-            var pythonWorker = new PythonWorker(bridgeHome, python ?? BridgeHost.DefaultPython(bridgeHome), runScript);
-            smartEdit = pythonWorker.RunSmartEdit;
-        }
-        IPythonWorker worker = new SmartCut.Cli.NativeBridgeWorker(bridgeHome, log => Recognizer(bridgeHome, log), smartEdit);
-        host = BridgeHost.Start(new BridgeOptions(home, port, python, runScript, Worker: worker));
+        // Model download messages go to the panel's job log like every other step.
+        Action<Action<Dictionary<string, object?>>> smartEdit = emit => PremiereSmartEdit.Run(
+            bridgeHome, () => Recognizer(bridgeHome, line => emit(new Dictionary<string, object?> { ["log"] = line })), emit);
+        IBridgeWorker worker = new SmartCut.Cli.NativeBridgeWorker(bridgeHome, log => Recognizer(bridgeHome, log), smartEdit);
+        host = BridgeHost.Start(new BridgeOptions(home, worker, port));
     }
     catch (SocketException ex)
     {
@@ -151,10 +122,6 @@ static int RunBridge(string[] options)
     using (host)
     {
         Console.WriteLine($"PR 桥已启动：http://127.0.0.1:{host.Port}/health");
-        if (dotnetEdit)
-        {
-            Console.WriteLine("完整智能剪辑：C# 流水线");
-        }
         using var stop = new CancellationTokenSource();
         Console.CancelKeyPress += (_, e) =>
         {

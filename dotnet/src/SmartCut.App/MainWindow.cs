@@ -73,6 +73,7 @@ public sealed class MainWindow : Window
         _tracks = settings.Tracks;
         (settings.MixTracks ? _mix : _separate).IsChecked = true;
         _burn.IsChecked = PyObj.Str(settings["burn_subs"] ?? "0") is "1" or "true" or "True";
+        Opened += (_, _) => Log(BridgeLauncher.Start(home));
         _outDir.Text = settings.Text("out_autocut");
         _outDir.PlaceholderText = "留空 = " + Path.Combine(_workRoot, "导出", "<素材名>");
 

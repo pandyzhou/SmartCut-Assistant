@@ -9,8 +9,8 @@ namespace SmartCut.Bridge;
 /// <summary>
 /// The Premiere bridge's HTTP surface, answering exactly as sync_server.Handler does: every
 /// route needs the session token; real web origins are refused, CEP's null/file/cep origins
-/// are echoed; application errors are 200 with {"ok": false}. Parts still in Python go
-/// through bridge_worker.py.
+/// are echoed; application errors are 200 with {"ok": false}. The panel's commands and the
+/// smart edit itself run in the app through an <see cref="IBridgeWorker"/>.
 /// </summary>
 public sealed class BridgeService
 {
@@ -31,15 +31,15 @@ public sealed class BridgeService
     private readonly string _home;
     private readonly Func<int> _port;
     private readonly string _token;
-    private readonly IPythonWorker _worker;
+    private readonly IBridgeWorker _worker;
     private readonly object _transcribeLock = new();
     private string? _pending;
 
     /// <param name="home">SmartCut's home folder (SMARTCUT_HOME).</param>
     /// <param name="port">The port /health reports.</param>
     /// <param name="token">The session token every request must carry.</param>
-    /// <param name="worker">Runs what is still in Python.</param>
-    public BridgeService(string home, Func<int> port, string token, IPythonWorker worker)
+    /// <param name="worker">Runs the panel's commands and the smart edit.</param>
+    public BridgeService(string home, Func<int> port, string token, IBridgeWorker worker)
     {
         _home = NtPath.AbsPath(home);
         _port = port;
@@ -48,7 +48,7 @@ public sealed class BridgeService
         Job = new SmartEditJob(LoadSequence, worker, Log);
     }
 
-    public BridgeService(string home, int port, string token, IPythonWorker worker)
+    public BridgeService(string home, int port, string token, IBridgeWorker worker)
         : this(home, () => port, token, worker)
     {
     }

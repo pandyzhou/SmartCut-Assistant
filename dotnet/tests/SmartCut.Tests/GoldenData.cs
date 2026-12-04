@@ -149,20 +149,6 @@ internal static class GoldenData
     }
 }
 
-/// <summary>
-/// The Python edition as a second opinion: some tests hand what C# wrote to the real Python code.
-/// They do so only where SMARTCUT_PYTHON names an interpreter that has the Python requirements
-/// (the reference job in ci.yml); the dotnet workflow runs without Python.
-/// </summary>
-internal static class PythonEdition
-{
-    public static bool TryGet(out string python)
-    {
-        python = Environment.GetEnvironmentVariable("SMARTCUT_PYTHON") ?? "";
-        return python.Length > 0;
-    }
-}
-
 /// <summary>Collects every difference from Python so one run shows them all.</summary>
 internal sealed class Mismatches(string module)
 {

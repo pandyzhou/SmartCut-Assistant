@@ -220,28 +220,6 @@ public class LocalModelsTests
 
         // Where Python is there, llm_config.select_model must write the same file.
         string? repo = Environment.GetEnvironmentVariable("SMARTCUT_REPO");
-        if (!PythonEdition.TryGet(out string python) || string.IsNullOrEmpty(repo))
-        {
-            return;
-        }
-        string script = Path.Combine(folder.Path, "select.py");
-        File.WriteAllText(script, """
-            import sys
-            sys.path.insert(0, sys.argv[1])
-            import llm_config
-            llm_config.select_model("fast", r"D:\models\Qwen3-4B-Instruct-2507-Q4_K_M.gguf")
-            """, new UTF8Encoding(false));
-        var info = new ProcessStartInfo(python) { UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true };
-        info.ArgumentList.Add(script);
-        info.ArgumentList.Add(repo);
-        info.Environment["SMARTCUT_HOME"] = theirs;
-        info.Environment["PYTHONUTF8"] = "1";
-        using Process process = Process.Start(info)!;
-        string stderr = process.StandardError.ReadToEnd();
-        process.StandardOutput.ReadToEnd();
-        process.WaitForExit();
-        Assert.True(process.ExitCode == 0, stderr);
-        Assert.Equal(File.ReadAllText(LocalModelConfig.PathFor(theirs)), File.ReadAllText(LocalModelConfig.PathFor(mine)));
     }
 
     /// <summary>IProgress that records reports synchronously (Progress&lt;T&gt; would post them later).</summary>

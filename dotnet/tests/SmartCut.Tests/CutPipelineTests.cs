@@ -12,19 +12,17 @@ namespace SmartCut.Tests;
 /// <summary>
 /// The C# workflow end to end on a golden recording: analysis with a stand-in recogniser, the
 /// rule edit, the render (one decode, mixed audio, stems), subtitles, the task report, the FCP7
-/// XML, and the plans, whose hashes the real Python edit_plan confirms where Python is there
-/// (PythonEdition). Then the Premiere smart edit on a panel sequence.
+/// XML and the content-addressed plans. Then the Premiere smart edit on a panel sequence.
 /// </summary>
 public class CutPipelineTests
 {
     /// <summary>Only the talking stretches in the first 20 s and between 40 and 60 s get a transcript.</summary>
     private static StandInRecognizer Partial() => new(start => start < 20.0 || (start >= 40.0 && start < 60.0));
 
-    private static bool Ready(out string ffmpeg, out string repo, out string python)
+    private static bool Ready(out string ffmpeg, out string repo)
     {
         ffmpeg = Environment.GetEnvironmentVariable("SMARTCUT_FFMPEG") ?? "";
         repo = Environment.GetEnvironmentVariable("SMARTCUT_REPO") ?? "";
-        PythonEdition.TryGet(out python);
         if (ffmpeg.Length == 0 || repo.Length == 0)
         {
             Assert.False(Environment.GetEnvironmentVariable("CI") == "true", "CI 里必须设置 SMARTCUT_FFMPEG 和 SMARTCUT_REPO");
@@ -36,7 +34,7 @@ public class CutPipelineTests
     [Fact]
     public void CutsRendersAndWritesEverything()
     {
-        if (!Ready(out string ffmpeg, out string repo, out string python))
+        if (!Ready(out string ffmpeg, out string repo))
         {
             return;
         }
@@ -100,52 +98,6 @@ public class CutPipelineTests
         Assert.Contains(log, line => line.Contains("跳过分析", StringComparison.Ordinal));
         Assert.Equal(edit.PlanPath, again.PlanPath);
         Assert.Equal(edit.Plan["plan_sha256"], again.Plan["plan_sha256"]);
-
-        // Python recomputes the task seed and plan hash of every C# plan.
-        if (python.Length == 0)
-        {
-            return;
-        }
-        string script = """
-            import glob, json, os, sys
-            sys.path.insert(0, sys.argv[1])
-            import edit_plan
-            rows = []
-            for path in sorted(glob.glob(os.path.join(sys.argv[2], "*-*.json"))):
-                with open(path, encoding="utf-8") as handle:
-                    plan = json.load(handle)["plan"]
-                core = {k: v for k, v in plan.items() if k not in ("task_seed", "plan_sha256")}
-                hashed = {k: v for k, v in plan.items() if k != "plan_sha256"}
-                rows.append({"file": os.path.basename(path),
-                             "seed": edit_plan.sha256_value(core) == plan["task_seed"],
-                             "sha": edit_plan.sha256_value(hashed) == plan["plan_sha256"]})
-            print(json.dumps(rows))
-            """;
-        string scriptPath = Path.Combine(folder.Path, "check.py");
-        File.WriteAllText(scriptPath, script);
-        var info = new ProcessStartInfo(python)
-        {
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            StandardOutputEncoding = Encoding.UTF8,
-        };
-        foreach (string arg in new[] { scriptPath, repo, Path.Combine(index, "plans") })
-        {
-            info.ArgumentList.Add(arg);
-        }
-        info.Environment["PYTHONUTF8"] = "1";
-        using Process process = Process.Start(info)!;
-        string stdout = process.StandardOutput.ReadToEnd();
-        string stderr = process.StandardError.ReadToEnd();
-        process.WaitForExit();
-        Assert.True(process.ExitCode == 0, stderr);
-        using JsonDocument verdict = JsonDocument.Parse(stdout.Trim().Split('\n')[^1]);
-        Assert.Equal(plans.Count(p => p.Contains('-')), verdict.RootElement.GetArrayLength());
-        foreach (JsonElement row in verdict.RootElement.EnumerateArray())
-        {
-            Assert.True(row.GetProperty("seed").GetBoolean() && row.GetProperty("sha").GetBoolean(), $"Python 不认 C# 计划的哈希：{row}");
-        }
     }
 
     /// <summary>
@@ -185,7 +137,7 @@ public class CutPipelineTests
     [Fact]
     public void ModelEditorMakesTheFirstCut()
     {
-        if (!Ready(out string ffmpeg, out string repo, out _))
+        if (!Ready(out string ffmpeg, out string repo))
         {
             return;
         }
@@ -248,7 +200,7 @@ public class CutPipelineTests
     [Fact]
     public void RendersSelectedTracksApartWhenNotMixing()
     {
-        if (!Ready(out string ffmpeg, out _, out _))
+        if (!Ready(out string ffmpeg, out _))
         {
             return;
         }
@@ -277,7 +229,7 @@ public class CutPipelineTests
     [Fact]
     public void PremiereSmartEditPlansDeletesAndWritesBothSubtitleTracks()
     {
-        if (!Ready(out string ffmpeg, out _, out _))
+        if (!Ready(out string ffmpeg, out _))
         {
             return;
         }

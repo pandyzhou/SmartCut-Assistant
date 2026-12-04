@@ -6,10 +6,10 @@ namespace SmartCut.Bridge;
 /// <summary>
 /// The panel's full smart edit (start_smart_edit / _smart_edit_snapshot /
 /// claim_smart_edit_result in sync_server.py): the Premiere timeline is frozen by its
-/// fingerprint, the edit runs in Python, and the plan is handed over only if the timeline
+/// fingerprint, the edit runs in the worker, and the plan is handed over only if the timeline
 /// is still the one it was planned on.
 /// </summary>
-public sealed class SmartEditJob(Func<PrSequence?> loadSequence, IPythonWorker worker, Action<string>? log = null)
+public sealed class SmartEditJob(Func<PrSequence?> loadSequence, IBridgeWorker worker, Action<string>? log = null)
 {
     private const int MaxLogs = 240;
     private readonly object _lock = new();
@@ -72,7 +72,7 @@ public sealed class SmartEditJob(Func<PrSequence?> loadSequence, IPythonWorker w
                 }
                 if (message.TryGetValue("log", out object? line))
                 {
-                    // bridge_worker.py already wrote this line to the bridge log.
+                    // The smart edit already wrote this line to the bridge log.
                     AddLog(PyObj.Str(line), writeLog: false);
                 }
                 else if (message.TryGetValue("progress", out object? progress))
@@ -95,7 +95,7 @@ public sealed class SmartEditJob(Func<PrSequence?> loadSequence, IPythonWorker w
             });
             if (!done)
             {
-                Fail("Python 子进程没有给出结果");
+                Fail("智能剪辑没有给出结果");
             }
         }
         catch (Exception ex)

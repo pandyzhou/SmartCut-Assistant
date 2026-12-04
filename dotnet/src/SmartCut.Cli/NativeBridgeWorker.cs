@@ -11,12 +11,11 @@ using SmartCut.Pipeline;
 namespace SmartCut.Cli;
 
 /// <summary>
-/// The panel routes bridge_worker.py served, in C#: /transcribe (standalone subtitles),
-/// /timeline, /view, /step and /plan (the AI edit in Premiere), /key and /focus. The full smart
-/// edit goes to <paramref name="smartEdit"/>.
+/// The panel's commands: /transcribe (standalone subtitles), /timeline, /view, /step and /plan
+/// (the AI edit in Premiere), /key and /focus. The full smart edit goes to <paramref name="smartEdit"/>.
 /// </summary>
 internal sealed class NativeBridgeWorker(string home, Func<Action<string>, ISpeechRecognizer> recognizer,
-    Action<Action<Dictionary<string, object?>>> smartEdit) : IPythonWorker
+    Action<Action<Dictionary<string, object?>>> smartEdit) : IBridgeWorker
 {
     private string SequenceFile => Path.Combine(PrRoutes.WorkRoot(home), "pr_sequence.txt");
 
@@ -26,7 +25,7 @@ internal sealed class NativeBridgeWorker(string home, Func<Action<string>, ISpee
         {
             string path = Path.Combine(PrRoutes.WorkRoot(home), "sync_server.log");
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.AppendAllText(path, $"{DateTime.Now:HH:mm:ss} {line}\n", new UTF8Encoding(false));
+            File.AppendAllText(path, $"{DateTime.Now:HH:mm:ss} {line}\r\n", new UTF8Encoding(false));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

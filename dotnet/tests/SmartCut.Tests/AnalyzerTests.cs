@@ -9,9 +9,7 @@ using SmartCut.Core.Asr;
 namespace SmartCut.Tests;
 
 /// <summary>
-/// The C# analyzer end to end on a golden media file, with a stand-in recogniser; then, where
-/// Python is there (PythonEdition), the real Python code judges the index: index_freshness must
-/// accept it as fresh, and the editors' loaders must read it (same sentence and evidence counts).
+/// The C# analyzer end to end on a golden media file, with a stand-in recogniser.
 /// </summary>
 public class AnalyzerTests
 {
@@ -39,51 +37,6 @@ public class AnalyzerTests
         Assert.Equal(4, ((List<object?>)result["audio_streams"]!).Count);
         Assert.NotEmpty((List<object?>)result["segments"]!);
         Assert.Contains(log, line => line.Contains("人名/系列名纠正", StringComparison.Ordinal) || line.Contains("术语", StringComparison.Ordinal));
-        if (!PythonEdition.TryGet(out string python))
-        {
-            return;
-        }
-
-        string script = """
-            import json, sys
-            sys.path.insert(0, sys.argv[1])
-            import autocut, index
-            path, source, folder = sys.argv[2], sys.argv[3], sys.argv[4]
-            fresh = index.index_freshness(path, source, index_path=path)
-            data = autocut.load_index(folder)
-            evidence = index.get_segment_evidence(data)
-            print(json.dumps({"reusable": fresh.get("reusable"), "reason": fresh.get("reason"),
-                              "segments": len(data.get("segments") or []), "evidence": len(evidence),
-                              "ids": [row["segment_id"] for row in evidence][:3],
-                              "texts": [row[2] for row in data["segments"]][:3]}, ensure_ascii=False))
-            """;
-        string scriptPath = Path.Combine(folder.Path, "check.py");
-        File.WriteAllText(scriptPath, script);
-        var info = new ProcessStartInfo(python)
-        {
-            WorkingDirectory = repo,
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            StandardOutputEncoding = System.Text.Encoding.UTF8,
-        };
-        foreach (string arg in new[] { scriptPath, repo, indexJson, source, outDir })
-        {
-            info.ArgumentList.Add(arg);
-        }
-        info.Environment["PYTHONUTF8"] = "1";
-        using Process process = Process.Start(info)!;
-        string stdout = process.StandardOutput.ReadToEnd();
-        string stderr = process.StandardError.ReadToEnd();
-        process.WaitForExit();
-        Assert.True(process.ExitCode == 0, stderr);
-        using JsonDocument verdict = JsonDocument.Parse(stdout.Trim().Split('\n')[^1]);
-        JsonElement v = verdict.RootElement;
-        Assert.True(v.GetProperty("reusable").GetBoolean(), $"Python 认为索引过期：{v.GetProperty("reason").GetString()}");
-        Assert.Equal(((List<object?>)result["segments"]!).Count, v.GetProperty("segments").GetInt32());
-        Assert.Equal(v.GetProperty("segments").GetInt32(), v.GetProperty("evidence").GetInt32());
-        Assert.Equal("s000001", v.GetProperty("ids")[0].GetString());
-        Assert.StartsWith("子枫", v.GetProperty("texts")[0].GetString(), StringComparison.Ordinal); // conf/asr_terms.txt: 子凤 → 子枫
     }
 
     /// <summary>The real recogniser through the whole analysis: sherpa-onnx's Mandarin sample two seconds into a video.</summary>

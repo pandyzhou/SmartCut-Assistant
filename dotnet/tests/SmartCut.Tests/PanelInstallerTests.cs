@@ -279,24 +279,5 @@ public sealed class PanelInstallerTests : IDisposable
         InstallResult result = PanelInstaller.Install(panel, _targetRoot, configureDebug: false);
         Assert.Equal(PanelInstaller.ManifestVersion(panel), result.Version);
         SameTree(panel, result.Target);
-        if (!PythonEdition.TryGet(out string python))
-        {
-            return;
-        }
-
-        var info = new ProcessStartInfo(python) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8 };
-        info.ArgumentList.Add("-c");
-        info.ArgumentList.Add("import json, sys; sys.path.insert(0, sys.argv[1]); import pr_bridge_installer as i; print(json.dumps(i.tree_hashes(sys.argv[2])))");
-        info.ArgumentList.Add(repo);
-        info.ArgumentList.Add(result.Target);
-        info.Environment["PYTHONUTF8"] = "1";
-        using Process process = Process.Start(info)!;
-        string stdout = process.StandardOutput.ReadToEnd();
-        string stderr = process.StandardError.ReadToEnd();
-        process.WaitForExit();
-        Assert.True(process.ExitCode == 0, stderr);
-        var theirs = JsonSerializer.Deserialize<Dictionary<string, string>>(stdout)!;
-        Assert.True(PanelInstaller.SameHashes(theirs, PanelInstaller.TreeHashes(result.Target)));
-        Assert.Equal(result.FileCount, theirs.Count);
     }
 }

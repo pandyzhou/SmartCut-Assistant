@@ -3,15 +3,13 @@ using System.Runtime.InteropServices;
 
 namespace SmartCut.Bridge;
 
-/// <summary>How to run the bridge: SmartCut's home folder, the port, and the Python that runs bridge_worker.py.</summary>
+/// <summary>How to run the bridge: SmartCut's home folder, the worker that does the work, and the port.</summary>
 public sealed record BridgeOptions(
     string Home,
+    IBridgeWorker Worker,
     int Port = 17890,
-    string? Python = null,
-    bool PythonRunScript = false,
     string? SessionPath = null,
-    string? Token = null,
-    IPythonWorker? Worker = null);
+    string? Token = null);
 
 /// <summary>
 /// The running bridge (sync_server.main): binds 127.0.0.1, publishes the session descriptor,
@@ -25,9 +23,7 @@ public sealed class BridgeHost : IDisposable
     private BridgeHost(BridgeOptions options)
     {
         Token = options.Token ?? BridgeSession.NewToken();
-        IPythonWorker worker = options.Worker
-            ?? new PythonWorker(options.Home, options.Python ?? DefaultPython(options.Home), options.PythonRunScript);
-        Service = new BridgeService(options.Home, () => _server!.Port, Token, worker);
+        Service = new BridgeService(options.Home, () => _server!.Port, Token, options.Worker);
         _server = new HttpServer(options.Port, Service.Handle);
         _sessionPath = options.SessionPath ?? BridgeSession.DefaultPath();
     }
@@ -50,20 +46,6 @@ public sealed class BridgeHost : IDisposable
         host.StartHotkeys();
         return host;
     }
-
-    /// <summary>The app's Python: the source checkout's .venv, the bundled runtime, or python on PATH.</summary>
-    public static string DefaultPython(string home)
-    {
-        foreach (string candidate in new[]
-        {
-            Path.Combine(home, ".venv", "Scripts", "python.exe"),
-            Path.Combine(home, "runtime", "python", "python.exe"),
-        })
-        {
-            if (File.Exists(candidate))
-            {
-                return candidate;
-            }
         }
         return "python";
     }
