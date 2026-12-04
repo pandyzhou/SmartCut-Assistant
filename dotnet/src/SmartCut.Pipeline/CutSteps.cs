@@ -107,36 +107,131 @@ public static class CutSteps
     }
 
     /// <summary>
-    /// finalize_cut_points without the model-assisted seam picker: long silences on the speech
-    /// track, the no-dialogue hard limit, the boundary closure, and the no-dialogue mask once
-    /// more after every expansion. Returns the frozen timeline and the cut_final record.
+    /// finalize_cut_points: the seam picker's three-axis re-pick (with the director's model
+    /// judging the text across each cut), long silences on the speech track (then a re-pick of
+    /// the new seams without the model), the no-dialogue hard limit, the boundary closure, the
+    /// no-dialogue mask once more, and the three-axis review that only counts seams over the
+    /// limit for the transition stage. Returns the frozen timeline and the cut_final record.
     /// </summary>
     public static (List<Interval> Spans, Dictionary<string, object?> CutFinal) FinalizeCutPoints(
         IndexData data, IReadOnlyList<Interval> input, double keepRatio, AudioEvidence? audio, IReadOnlyList<int> selected,
-        List<string> logs, Action<string>? log = null, bool silenceTrim = true)
+        List<string> logs, Action<string>? log = null, bool silenceTrim = true, SeamOptions? seam = null)
     {
         var spans = input.Where(s => s.End > s.Start).ToList();
         List<IndexWord> words = data.Words();
+        List<Interval> wordSpans = words.Select(w => w.Span).ToList();
         List<int> speech = data.SpeechTracks(selected);
         int speechTrack = speech.Count > 0 ? speech[0] : selected.Count > 0 ? selected[0] : 0;
         double trimmed = 0.0;
+        long moved = 0, fallback = 0, semanticRejected = 0, protectedOver = 0;
+        bool seamEnabled = seam?.Enabled ?? false;
+        IReadOnlyList<object?> segmentRows = PyObj.Items(data.Data.GetValueOrDefault("segments"));
         void AddLog(string message)
         {
             logs.Add(message);
             log?.Invoke("   " + message);
         }
 
+        float[]? pcmCache = null;
+        float[] LoadAudio()
+        {
+            if (pcmCache is not null)
+            {
+                return pcmCache;
+            }
+            if (audio is null)
+            {
+                throw new InvalidOperationException("没有可用的共享音频索引");
+            }
+            pcmCache = audio.ReviewSamples(speechTrack, 0.0, audio.Duration(speechTrack));
+            return pcmCache;
+        }
+
+        bool CrossesUnselectedWord(double old, double now)
+        {
+            double lo = Math.Min(old, now), hi = Math.Max(old, now);
+            if (hi - lo <= 0.02)
+            {
+                return false;
+            }
+            foreach (Interval word in wordSpans)
+            {
+                if (Py.Min(hi, word.End) - Py.Max(lo, word.Start) <= 0.025)
+                {
+                    continue;
+                }
+                if (word.Start - 0.025 <= old && old <= word.End + 0.025)
+                {
+                    continue;
+                }
+                return true;
+            }
+            return false;
+        }
+
+        List<(double, double)> Gaps() => Enumerable.Range(0, spans.Count - 1).Select(i => (spans[i].End, spans[i + 1].Start)).ToList();
+
+        long ApplyCandidates(List<Dictionary<string, object?>> cuts, double minimum)
+        {
+            long changed = 0;
+            for (int index = 0; index < cuts.Count; index++)
+            {
+                if (cuts[index].GetValueOrDefault("best") is not Dictionary<string, object?> best || index >= spans.Count - 1)
+                {
+                    continue;
+                }
+                double oldLeft = spans[index].End, oldRight = spans[index + 1].Start;
+                double leftEnd = (double)best["left_t"]!, rightStart = (double)best["right_t"]!;
+                if (Math.Abs(leftEnd - oldLeft) < 0.02 && Math.Abs(rightStart - oldRight) < 0.02)
+                {
+                    continue;
+                }
+                if (leftEnd - spans[index].Start < minimum || spans[index + 1].End - rightStart < minimum || rightStart <= leftEnd + 0.2)
+                {
+                    continue;
+                }
+                if (CrossesUnselectedWord(oldLeft, leftEnd) || CrossesUnselectedWord(oldRight, rightStart))
+                {
+                    semanticRejected++;
+                    continue;
+                }
+                spans[index] = new Interval(spans[index].Start, leftEnd);
+                spans[index + 1] = new Interval(rightStart, spans[index + 1].End);
+                changed++;
+                double Num(string key) => PyObj.Truthy(best.GetValueOrDefault(key)) ? PyObj.Float(best[key])!.Value : 0.0;
+                AddLog($"切点重选：{Py.FormatFixed(oldLeft, 2)}→{Py.FormatFixed(oldRight, 2)} 改为 {Py.FormatFixed(leftEnd, 2)}→{Py.FormatFixed(rightStart, 2)}"
+                       + $"（能量{Py.FormatFixed(Num("energy_gap"), 1)}dB/音色{Py.FormatFixed(Num("tone_gap_hz"), 0)}Hz/形状{Py.FormatFixed(Num("shape_rms"), 1)}dB）");
+            }
+            moved += changed;
+            return changed;
+        }
+
+        if (seamEnabled && spans.Count > 1)
+        {
+            try
+            {
+                float[] pcm = LoadAudio();
+                Func<string, string, string> chat = seam!.Chat ?? throw new InvalidOperationException(seam.ChatUnavailable ?? "没有可用的大模型");
+                List<Dictionary<string, object?>> cuts = SeamPicker.PickCuts(segmentRows, pcm, Gaps(), wordSpans, chat, AudioEvidence.SampleRate, seam.Weights);
+                ApplyCandidates(cuts, 0.5);
+                fallback = cuts.Count(row => row.GetValueOrDefault("best") is Dictionary<string, object?> best && PyObj.Truthy(best.GetValueOrDefault("fallback")));
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException and not SmartCut.Llm.ApiRequestException)
+            {
+                AddLog("切点重选跳过：" + Cut(ex.Message, 100));
+            }
+        }
+        if (semanticRejected > 0)
+        {
+            AddLog($"内容保护：{semanticRejected} 个波形候选跨过其他台词，保持模型/导演切点");
+        }
+
         if (silenceTrim && spans.Count > 0)
         {
             try
             {
-                if (audio is null)
-                {
-                    throw new InvalidOperationException("没有可用的共享音频索引");
-                }
-                float[] pcm = audio.ReviewSamples(speechTrack, 0.0, audio.Duration(speechTrack));
+                float[] pcm = LoadAudio();
                 double before = Total(spans);
-                List<Interval> wordSpans = words.Select(w => w.Span).ToList();
                 var (trimmedSpans, silences) = SilenceTrim.Trim(pcm, spans, wordSpans, sampleRate: AudioEvidence.SampleRate);
                 if (silences.Count > 0)
                 {
@@ -160,6 +255,14 @@ public static class CutSteps
                 spans = trimmedSpans;
                 double after = Total(spans);
                 trimmed = Py.Max(0.0, before - after);
+                if (trimmed > 0.0 && spans.Count > 1 && seamEnabled)
+                {
+                    long extra = ApplyCandidates(SeamPicker.PickCuts(segmentRows, pcm, Gaps(), wordSpans, null, AudioEvidence.SampleRate, seam!.Weights), 0.3);
+                    if (extra > 0)
+                    {
+                        log?.Invoke($"   停顿后三轴重选：{extra} 处");
+                    }
+                }
                 if (silences.Count > 0 && trimmed > 0.0)
                 {
                     log?.Invoke($"   停顿空段：{silences.Count} 段，成片缩短 {Py.FormatFixed(trimmed, 1)} 秒");
@@ -212,15 +315,39 @@ public static class CutSteps
             revision = delivered;
             closure["timeline_revision"] = revision;
         }
+        // The three-axis scores only steer the transition choice; they never overrule word, sentence or waveform protection.
+        if (spans.Count > 1)
+        {
+            try
+            {
+                float[] pcm = LoadAudio();
+                for (int index = 0; index < spans.Count - 1; index++)
+                {
+                    Dictionary<string, object?> axes = SeamPicker.SeamAxes(pcm, spans[index].End, spans[index + 1].Start, AudioEvidence.SampleRate);
+                    if (Coords.Combine(Coords.EnergyGrade(axes["energy_db"]), Coords.ToneGrade(axes["tone_hz"]), Coords.ShapeGrade(axes["shape_db"])) == "over")
+                    {
+                        protectedOver++;
+                    }
+                }
+                if (protectedOver > 0)
+                {
+                    AddLog($"三轴复核：{protectedOver} 处超标，保留语义安全切点并交给转场处理");
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                AddLog("三轴复核跳过：" + Cut(ex.Message, 80));
+            }
+        }
         var cutFinal = new Dictionary<string, object?>
         {
             ["finalized"] = true,
-            ["moved"] = 0L,
+            ["moved"] = moved,
             ["trimmed_seconds"] = Py.Round(trimmed, 3),
             ["reverts"] = 0L,
-            ["protected_over"] = 0L,
-            ["fallback"] = 0L,
-            ["semantic_rejected"] = 0L,
+            ["protected_over"] = protectedOver,
+            ["fallback"] = fallback,
+            ["semantic_rejected"] = semanticRejected,
             ["speech_track"] = (long)speechTrack,
             ["reselect_spans"] = reselect.Select(s => (object?)new List<object?> { Py.Round(s.Start, 3), Py.Round(s.End, 3) }).ToList(),
             ["segments"] = (long)spans.Count,
@@ -432,3 +559,10 @@ public static class CutSteps
 
     internal static string Cut(string text, int length) => text.Length > length ? text[..length] : text;
 }
+
+/// <summary>
+/// The seam picker's settings for one finalisation: seam_pick_enabled, the director's model as
+/// (system, question) → answer (null with the reason when there is none — then the first pick
+/// is skipped, as Python's failing model server skips it) and decision.json's rank weights.
+/// </summary>
+public sealed record SeamOptions(bool Enabled, Func<string, string, string>? Chat, string? ChatUnavailable, (double Semantic, double Axes) Weights);

@@ -132,9 +132,9 @@ def _measure_cases(rng):
             hi = rng.choice([None, round(t + rng.uniform(0.0, 0.2), 3)])
             valleys.append({"t": t, "lo": lo, "hi": hi,
                             "result": _plain(seam_picker.refine_to_valley(audio, t, lo=lo, hi=hi))})
+        rows = segments + [[5.0, 5.0, "空"], [7.0, "x", "坏"], [9.0, 9.5, None], [3.0]]
         out.append({"fn": "measures", "seed": seed, "blocks": blocks, "points": points, "axes": axes,
-                    "valleys": valleys, "edges": seam_picker.sentence_edges(segments
-                                                                             + [[5.0, 5.0, "空"], [7.0, "x", "坏"]])})
+                    "valleys": valleys, "segments": rows, "edges": seam_picker.sentence_edges(rows)})
     return out
 
 

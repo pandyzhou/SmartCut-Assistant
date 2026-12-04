@@ -74,7 +74,8 @@ public class PipelineGoldenTests
             List<int>? tracks = c.GetProperty("tracks").ValueKind == JsonValueKind.Array
                 ? c.GetProperty("tracks").EnumerateArray().Select(e => e.GetInt32()).ToList()
                 : null;
-            string label = $"说话轨 {c.GetProperty("speech_track")} 保留 {keep} 音轨 {c.GetProperty("tracks").GetRawText()}";
+            bool seam = c.TryGetProperty("seam", out JsonElement seamFlag) && seamFlag.ValueKind == JsonValueKind.True;
+            string label = $"说话轨 {c.GetProperty("speech_track")} 保留 {keep} 音轨 {c.GetProperty("tracks").GetRawText()}{(seam ? " 接缝重选" : "")}";
             List<int> selected = data.SelectedTracks(tracks);
             var wantSelected = c.GetProperty("selected").EnumerateArray().Select(e => e.GetInt32()).ToList();
             bad.Check(selected.SequenceEqual(wantSelected), () => $"{label}：selected_tracks 应为 [{string.Join(", ", wantSelected)}]，C# 得到 [{string.Join(", ", selected)}]");
@@ -90,13 +91,11 @@ public class PipelineGoldenTests
 
             var logs = new List<string>();
             var (final, cutFinal) = CutSteps.FinalizeCutPoints(
-                data, GoldenData.Spans(c.GetProperty("refined")), keep, audio, selected, logs);
+                data, GoldenData.Spans(c.GetProperty("refined")), keep, audio, selected, logs,
+                seam: new SeamOptions(seam, (_, user) => SeamGoldenTests.ScriptedAnswer(user), null, (0.7, 0.3)));
             string pythonLogs = string.Join("\n", c.GetProperty("logs").EnumerateArray().Select(e => e.GetString()));
             CompareSpans(bad, $"{label}：切点定稿\nPython 日志：\n{pythonLogs}\nC# 日志：\n{string.Join("\n", logs)}", c.GetProperty("final"), final);
             var want = (Dictionary<string, object?>)GoldenData.ToObject(c.GetProperty("cut_final"))!;
-            // The three-axis seam review only counts seams for the transition stage; the C# chain has no transitions yet.
-            want.Remove("protected_over");
-            cutFinal.Remove("protected_over");
             string wantText = PyJson.DumpsCanonical(want);
             string gotText = PyJson.DumpsCanonical(cutFinal);
             bad.Check(wantText == gotText, () => $"{label}：cut_final\n{GoldenData.FirstDifference(wantText, gotText)}");

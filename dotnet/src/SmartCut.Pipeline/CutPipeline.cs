@@ -391,11 +391,13 @@ public sealed class CutPipeline(
 
         stage = Stopwatch.StartNew();
         Log("⑥ 切点定稿：长停顿、无对白遮罩、词/句/波形/帧收边…");
-        var (final, cutFinal) = CutSteps.FinalizeCutPoints(data, reviewed, keepRatio, audio, selected, logs, Log);
+        using var seamModel = new SeamModel(options.Home, _api.Value, options.ChatModel, Log, cancel);
+        var (final, cutFinal) = CutSteps.FinalizeCutPoints(data, reviewed, keepRatio, audio, selected, logs, Log,
+            seamModel.SilenceTrim, seamModel.Options());
         if (director is not null)
         {
             (final, cutFinal) = director.ReviewAfterFinalise(final, cutFinal,
-                spans => CutSteps.FinalizeCutPoints(data, spans, keepRatio, audio, selected, logs, Log));
+                spans => CutSteps.FinalizeCutPoints(data, spans, keepRatio, audio, selected, logs, Log, seamModel.SilenceTrim, seamModel.Options()));
             plan = EditPlan.Extend(plan, new Dictionary<string, object?>
             {
                 ["refined_spans"] = final,
