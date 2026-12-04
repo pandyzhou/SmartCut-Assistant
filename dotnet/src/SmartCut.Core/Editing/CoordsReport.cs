@@ -368,7 +368,7 @@ public static class CoordsReport
             string target = alias.GetValueOrDefault(key, key);
             if (limits.ContainsKey(target) && value is not null)
             {
-                limits[target] = limits[target] is long ? (long)Math.Truncate(D(value)) : D(value);
+                limits[target] = limits[target] is long ? (object)(long)Math.Truncate(D(value)) : D(value);
             }
         }
         var summary = report.GetValueOrDefault("summary") as Dictionary<string, object?> ?? [];

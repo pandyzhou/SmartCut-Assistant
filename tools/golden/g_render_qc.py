@@ -9,6 +9,7 @@ gate on a stand-in calculator over synthetic audio.
 """
 from __future__ import annotations
 
+import copy
 import random
 
 import numpy as np
@@ -141,7 +142,8 @@ def _rqc_cases(rng):
         probe = rng.choice([{}, {"duration": 30.0, "size": 100, "streams": [], "video_streams": [], "audio_streams": []}])
         audio_reports = [{"actual_audio_inspected": rng.random() < 0.8, "rms_db": -30.0} for _ in range(rng.randint(0, 3))]
         expect_audio = rng.random() < 0.8
-        report = rqc._finish_report("D:/out/成片.mp4", probe, audio_reports, visual_rows, findings + extra, 30.0, [0, 2],
+        # _finish_report relaxes some rows in place: hand it copies so the recorded inputs stay as they were.
+        report = rqc._finish_report("D:/out/成片.mp4", probe, audio_reports, visual_rows, copy.deepcopy(findings + extra), 30.0, [0, 2],
                                     nodes=[], expect_audio=expect_audio, audio_cache=None)
         out.append({"fn": "rqc_report", "visual_rows": visual_rows, "visual_findings": findings, "extra": extra,
                     "probe": probe, "audio_reports": audio_reports, "expect_audio": expect_audio, "report": report})
