@@ -563,14 +563,17 @@ public sealed class DirectorRun
         _log($"   导演未通过（{detail}）：按降级继续出片，问题留在返工台账");
     }
 
-    private bool Strict()
+    private bool Strict() => StrictMode(_home);
+
+    /// <summary>_strict_director: SMARTCUT_DIRECTOR_STRICT, else settings.json's director_strict.</summary>
+    public static bool StrictMode(string home)
     {
         string? env = Environment.GetEnvironmentVariable("SMARTCUT_DIRECTOR_STRICT");
         if (env is not null)
         {
             return env.Trim().ToLowerInvariant() is "1" or "true" or "yes";
         }
-        object? value = AppSettings.Load(_home)["director_strict"];
+        object? value = AppSettings.Load(home)["director_strict"];
         return (value is null ? "0" : PyObj.Str(value)).Trim().ToLowerInvariant() is "1" or "true" or "yes";
     }
 }

@@ -85,6 +85,9 @@ public sealed record EditOutcome(
 {
     /// <summary>The transition the role chose at every seam (hard cut, short video fade or crossfade).</summary>
     public IReadOnlyList<Seam> Seams { get; init; } = [];
+
+    /// <summary>The task id the plans, the issue ledger and the long-term memory record.</summary>
+    public string TaskId { get; init; } = "";
 }
 
 /// <summary>A rendered edit: the video, its subtitles and the task report.</summary>
@@ -391,7 +394,7 @@ public sealed class CutPipeline(
 
         stage = Stopwatch.StartNew();
         Log("⑥ 切点定稿：长停顿、无对白遮罩、词/句/波形/帧收边…");
-        using var seamModel = new SeamModel(options.Home, _api.Value, options.ChatModel, Log, cancel);
+        using var seamModel = new SeamModel(options.Home, _api.Value, null, Log, cancel);
         var (final, cutFinal) = CutSteps.FinalizeCutPoints(data, reviewed, keepRatio, audio, selected, logs, Log,
             seamModel.SilenceTrim, seamModel.Options());
         if (director is not null)
@@ -440,6 +443,7 @@ public sealed class CutPipeline(
         return new EditOutcome(Source, indexDir, data, conf, keepRatio, level, mode, selected, semantic, refined, final, plan, planPath, cutFinal, logs, _stages.ToList())
         {
             Seams = seams,
+            TaskId = taskId,
         };
     }
 
@@ -496,6 +500,8 @@ public sealed class CutPipeline(
         Stopwatch stage = Stopwatch.StartNew();
         string video = Path.Combine(OutputDir, Stem + "_自动剪辑.mp4");
         Log("⑦ 渲染器：输出成片、字幕时间线和音频混合…");
+        var delivery = new DeliveryReview(options.Home, ffmpeg, edit, edit.TaskId.Length > 0 ? edit.TaskId : Stem, Log, cancel);
+        delivery.AuditTracks(edit.Spans);
         var render = (Dictionary<string, object?>)edit.Conf["render"]!;
         MediaInfo media = MediaProbe.Probe(Source, ffmpeg);
         var transition = edit.Conf.GetValueOrDefault("transition") as Dictionary<string, object?> ?? new Dictionary<string, object?>();
@@ -505,9 +511,10 @@ public sealed class CutPipeline(
         {
             throw new InvalidOperationException("出片流程返回成功，但没有生成有效文件：" + result.Output);
         }
+        delivery.Review(result);
         Done("渲染", stage);
 
-        // BGM goes in after the render, as a track mixed under the video's sound.
+        // BGM goes in after the delivery review, as a track mixed under the video's sound; then the final file is reviewed again.
         bool useBgm = options.UseBgm ?? PyObj.Str(_settings["bgm"] ?? "1") is "1" or "true" or "True";
         if (useBgm)
         {
@@ -527,14 +534,16 @@ public sealed class CutPipeline(
                 {
                     string track = bgm.Track.Length > 40 ? bgm.Track[^40..] : bgm.Track;
                     Log($"      BGM：{track}（{Py.FormatFixed(bgm.Start, 0)} 秒起）");
+                    delivery.ReviewAfterBgm(result, bgm);
                 }
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException and not DirectorReviewFailed)
             {
                 Log("   加 BGM 跳过：" + CutSteps.Cut(ex.Message, 80));
             }
             Done("BGM", stage);
         }
+        delivery.Finish();
 
         stage = Stopwatch.StartNew();
         string? subtitles = null;
@@ -562,7 +571,7 @@ public sealed class CutPipeline(
             Log("字幕没导出（不影响成片）：" + CutSteps.Cut(ex.Message, 120));
         }
         string report = Path.Combine(OutputDir, Stem + "_自动任务.md");
-        WriteReport(report, edit, result, new[] { subtitles, ass }.OfType<string>().ToList(), useBgm);
+        WriteReport(report, edit, result, new[] { subtitles, ass }.OfType<string>().ToList(), useBgm, delivery);
         Done("字幕与收尾", stage);
         Log($"⑧ 完成：{result.Output}（{Py.FormatFixed(result.Minutes, 1)} 分钟）");
         return new RenderOutcome(result.Output, result.Minutes, subtitles, count, report, result.Stems) { Ass = ass };
@@ -640,7 +649,7 @@ public sealed class CutPipeline(
         return evidence;
     }
 
-    private void WriteReport(string path, EditOutcome edit, RenderResult result, IReadOnlyList<string> subtitles, bool bgm)
+    private void WriteReport(string path, EditOutcome edit, RenderResult result, IReadOnlyList<string> subtitles, bool bgm, DeliveryReview delivery)
     {
         double duration = edit.Index.Duration;
         var spans = edit.Spans;
@@ -659,11 +668,42 @@ public sealed class CutPipeline(
         sb.Append($"- 转场：{Transitions.KindsRepr(Transitions.Counts(edit.Seams))}\n- 编码：{PyObj.Str(render.GetValueOrDefault("encoder") ?? "auto")}\n");
         sb.Append($"- BGM：{(bgm ? "开（分段换曲）" : "关")}\n");
         sb.Append($"- 字幕：{subtitles.Count} 个{(subtitles.Count > 0 ? $"（{string.Join("、", subtitles.Select(f => Path.GetFileName(f)))}）" : "")}\n");
+        Dictionary<string, object?> qc = delivery.Qc;
+        string qcText = qc.GetValueOrDefault("status") as string == "disabled" ? "未启用" : qc.GetValueOrDefault("passed") is true ? "通过" : "未通过";
+        string qcScore = PyObj.Float(qc.GetValueOrDefault("score")) is double qcValue ? $"（{Py.FormatFixed(qcValue, 1)} 分）" : "";
+        sb.Append($"- 实际成片复审：{qcText}{qcScore}\n");
+        var review = edit.Index.Data.GetValueOrDefault("director_multimodal_audit") as Dictionary<string, object?> ?? [];
+        var debrief = review.GetValueOrDefault("debrief") as Dictionary<string, object?> ?? [];
+        long Int(Dictionary<string, object?> map, string key) => (long)(PyObj.Float(map.GetValueOrDefault(key)) ?? 0);
+        if (debrief.Count > 0)
+        {
+            sb.Append($"- 导演复盘：发现 {Int(debrief, "issues_discovered")} / 已解决 {Int(debrief, "issues_resolved")} / 剩余 {Int(debrief, "remaining_serious")}\n");
+            sb.Append($"- 学习结果：候选 {PyObj.Items(review.GetValueOrDefault("learning_candidate_ids")).Count} 条 / 奖励 {Int(delivery.Learning, "rewarded")} 条 / 负反馈 {Int(delivery.Learning, "penalized")} 条\n");
+        }
         sb.Append($"- 剪辑计划：{edit.PlanPath}\n");
         sb.Append($"- 总耗时：{Py.FormatFixed(_clock.Elapsed.TotalSeconds, 0)} 秒\n\n## 阶段耗时\n");
         foreach (var (name, seconds) in _stages)
         {
             sb.Append($"- {name}：{Py.FormatFixed(seconds, 1)} 秒\n");
+        }
+        if (debrief.Count > 0)
+        {
+            sb.Append("\n## 导演教导与学习\n");
+            foreach (Dictionary<string, object?> lesson in PyObj.Items(debrief.GetValueOrDefault("lessons")).OfType<Dictionary<string, object?>>())
+            {
+                string result2 = PyObj.Str(lesson.GetValueOrDefault("result") ?? "");
+                string label = result2 switch
+                {
+                    "candidate" => "候选经验（等待成片/后续任务强化）",
+                    "validated" => "已验证经验",
+                    "task_only" => "仅当前任务",
+                    "" => "未知",
+                    _ => result2,
+                };
+                string role = PyObj.Truthy(lesson.GetValueOrDefault("role")) ? PyObj.Str(lesson["role"]) : "导演";
+                sb.Append($"- {role}：{PyObj.Str(lesson.GetValueOrDefault("rule") ?? "")}；{label}；证据：{PyObj.Str(lesson.GetValueOrDefault("evidence") ?? "")}\n");
+            }
+            sb.Append($"\n{PyObj.Str(debrief.GetValueOrDefault("promotion_policy") ?? "")}\n");
         }
         sb.Append("\n## 决策日志\n```\n");
         sb.Append(string.Join("\n", edit.Logs.TakeLast(60)));

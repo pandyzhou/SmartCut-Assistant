@@ -31,12 +31,21 @@ public static class SeamPicker
         return 20 * Math.Log10(Math.Max(rms, 1e-9));
     }
 
+    /// <summary>
+    /// audio[i0:i1] with Python's slice rules: a negative bound counts from the end (so a window
+    /// ending before 0 s reads almost the whole track, as numpy does), then both are clamped.
+    /// </summary>
+    public static (int Start, int Length) PySlice(int length, int i0, int i1)
+    {
+        static int Norm(int index, int length) => Math.Clamp(index < 0 ? index + length : index, 0, length);
+        int start = Norm(i0, length), stop = Norm(i1, length);
+        return (start, Math.Max(0, stop - start));
+    }
+
     /// <summary>db_at: the level of a window centred on <paramref name="second"/>, −120 when under 64 samples.</summary>
     public static double DbAt(float[] audio, double second, int sr = SampleRate, double win = 0.10)
     {
-        int i0 = Math.Max(0, (int)((second - (win / 2)) * sr));
-        int i1 = Math.Min(audio.Length, (int)((second + (win / 2)) * sr));
-        int size = Math.Max(0, i1 - i0);
+        var (i0, size) = PySlice(audio.Length, Math.Max(0, (int)((second - (win / 2)) * sr)), Math.Min(audio.Length, (int)((second + (win / 2)) * sr)));
         if (size < 64)
         {
             return -120.0;
@@ -60,9 +69,7 @@ public static class SeamPicker
     /// <summary>tone_at: the spectral centroid (Hz) of a centred window, 0 under 128 samples.</summary>
     public static double ToneAt(float[] audio, double second, int sr = SampleRate, double win = 0.10)
     {
-        int i0 = Math.Max(0, (int)((second - (win / 2)) * sr));
-        int i1 = Math.Min(audio.Length, (int)((second + (win / 2)) * sr));
-        int size = Math.Max(0, i1 - i0);
+        var (i0, size) = PySlice(audio.Length, Math.Max(0, (int)((second - (win / 2)) * sr)), Math.Min(audio.Length, (int)((second + (win / 2)) * sr)));
         return size < 128 ? 0.0 : Centroid(audio.AsSpan(i0, size), sr);
     }
 
@@ -82,8 +89,8 @@ public static class SeamPicker
             i0 = Math.Max(0, centre);
             i1 = Math.Min(audio.Length, centre + half);
         }
-        int size = i1 - i0;
-        return size < 64 ? [] : audio.AsSpan(i0, size);
+        var (start, size) = PySlice(audio.Length, i0, i1);
+        return size < 64 ? [] : audio.AsSpan(start, size);
     }
 
     public static double SideDb(float[] audio, double second, bool before, int sr = SampleRate, double win = 0.10)

@@ -24,7 +24,27 @@ public static class VisualReview
         var watch = Stopwatch.StartNew();
         MediaInfo media = MediaProbe.Probe(source, ffmpeg);
         List<Dictionary<string, object?>> nodes = VisualCritic.SelectNodes(data.Data, spans, null, apiEnabled, maxNodes);
-        int lastProxyFrame = Math.Max(0, (int)Math.Ceiling(Math.Max(media.Duration, data.Duration) * ProxyFps) - 1);
+        var (rows, centers) = AnalyzeNodes(ffmpeg, source, media, Math.Max(media.Duration, data.Duration), nodes,
+            (index, node) => log($"视觉审稿：抽取节点 {index}/{nodes.Count}（{Py.FormatFixed((double)node["time"]!, 1)} 秒，{node["kind"]}）"), cancel);
+        VisualCritic.AddCrossNodeDuplicates(rows, centers);
+        if (useVlm)
+        {
+            log("视觉审稿：本地视觉模型复核不在 C# 版里，只用规则检查");
+        }
+        Dictionary<string, object?> report = VisualCritic.Report(source, data.Duration, rows, useVlm, vlmTier, watch.Elapsed.TotalSeconds);
+        Directory.CreateDirectory(outputDir);
+        File.WriteAllText(Path.Combine(outputDir, "visual_critic_report.json"), PyJson.DumpsIndented(report, 2), new UTF8Encoding(false));
+        return report;
+    }
+
+    /// <summary>
+    /// extract_node_frames + analyze_node for every node: exact frames for seams and the output's
+    /// ends, the 2 fps review grid for the rest. Returns the analysed rows and their centre frames' measures.
+    /// </summary>
+    public static (List<Dictionary<string, object?>> Rows, List<FrameFeatures?> Centers) AnalyzeNodes(string ffmpeg, string source, MediaInfo media,
+        double duration, List<Dictionary<string, object?>> nodes, Action<int, Dictionary<string, object?>>? onNode, CancellationToken cancel)
+    {
+        int lastProxyFrame = Math.Max(0, (int)Math.Ceiling(duration * ProxyFps) - 1);
         var plans = new List<(Dictionary<string, object?> Node, bool Exact, List<double> Requested, List<double> Actual)>();
         foreach (Dictionary<string, object?> node in nodes)
         {
@@ -53,7 +73,7 @@ public static class VisualReview
         {
             cancel.ThrowIfCancellationRequested();
             index++;
-            log($"视觉审稿：抽取节点 {index}/{plans.Count}（{Py.FormatFixed((double)node["time"]!, 1)} 秒，{node["kind"]}）");
+            onNode?.Invoke(index, node);
             string precision = exact ? "source_seek_nearest_frame" : "review_proxy_nearest_0.5s";
             var loaded = actual.Select(Of).ToList();
             List<string?> paths = actual.Select((t, i) => loaded[i] is null ? null : $"{source}@{Py.FormatFixed(t, 3)}").ToList();
@@ -68,16 +88,8 @@ public static class VisualReview
             node["frame_precision"] = precision;
             node["visual_authority"] = exact ? "seam_evidence" : "context_only_no_veto";
             rows.Add(VisualCritic.AnalyzeNode(node, paths, loaded));
-            centers.Add(loaded[1]);
+            centers.Add(loaded.Count > 1 ? loaded[1] : null);
         }
-        VisualCritic.AddCrossNodeDuplicates(rows, centers);
-        if (useVlm)
-        {
-            log("视觉审稿：本地视觉模型复核不在 C# 版里，只用规则检查");
-        }
-        Dictionary<string, object?> report = VisualCritic.Report(source, data.Duration, rows, useVlm, vlmTier, watch.Elapsed.TotalSeconds);
-        Directory.CreateDirectory(outputDir);
-        File.WriteAllText(Path.Combine(outputDir, "visual_critic_report.json"), PyJson.DumpsIndented(report, 2), new UTF8Encoding(false));
-        return report;
+        return (rows, centers);
     }
 }
