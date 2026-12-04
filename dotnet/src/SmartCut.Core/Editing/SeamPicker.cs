@@ -340,7 +340,7 @@ public static class SeamPicker
                     cands.Add(new Dictionary<string, object?>
                     {
                         ["left_t"] = a.ValleyT, ["right_t"] = b.ValleyT,
-                        ["left_text"] = PyText.Slice(a.Text, 18), ["right_text"] = PyText.Slice(b.Text, 18),
+                        ["left_text"] = PyStr.Head(a.Text, 18), ["right_text"] = PyStr.Head(b.Text, 18),
                         ["left_db"] = a.DbBefore, ["right_db"] = b.DbAfter,
                         ["energy_gap"] = Py.Round(eGap, 1), ["tone_gap_hz"] = Py.Round(toneGap, 0), ["shape_rms"] = Py.Round(sGap, 1),
                         ["score"] = Py.Round(eGap + (toneGap / 100.0) + (sGap / 2.0), 2),
@@ -374,7 +374,7 @@ public static class SeamPicker
                     cand["longchain_why"] = verdict["why"];
                     cand["longchain_level"] = level;
                     checkedCount++;
-                    rank = verdict["result"] as string switch
+                    rank = (verdict["result"] as string) switch
                     {
                         "通" => 1.0,
                         "勉强" => 0.6,
@@ -478,7 +478,7 @@ public static class Longchain
     private static string Clip(string? text, int limit = 500)
     {
         string value = (text ?? "").Replace("\n", " ").Trim();
-        return PyText.Slice(value, limit);
+        return PyStr.Head(value, limit);
     }
 
     public static string BuildQuestion(string before, string removed, string after, string level)
@@ -505,7 +505,7 @@ public static class Longchain
         {
             return new Dictionary<string, object?>
             {
-                ["result"] = "未知", ["score"] = 0.5, ["why"] = "模型调用失败：" + PyText.Slice(ex.Message, 60), ["raw"] = "",
+                ["result"] = "未知", ["score"] = 0.5, ["why"] = "模型调用失败：" + PyStr.Head(ex.Message, 60), ["raw"] = "",
             };
         }
         string text = answer.Trim();
@@ -524,7 +524,7 @@ public static class Longchain
         };
         string Field(string name)
         {
-            foreach (string line in PyText.SplitLines(text))
+            foreach (string line in PyStr.SplitLines(text))
             {
                 if (line.StartsWith(name, StringComparison.Ordinal))
                 {
@@ -536,8 +536,8 @@ public static class Longchain
         }
         return new Dictionary<string, object?>
         {
-            ["result"] = result, ["score"] = score, ["why"] = PyText.Slice(Field("理由"), 40), ["gap"] = PyText.Slice(Field("缺口"), 40),
-            ["raw"] = PyText.Slice(text, 200),
+            ["result"] = result, ["score"] = score, ["why"] = PyStr.Head(Field("理由"), 40), ["gap"] = PyStr.Head(Field("缺口"), 40),
+            ["raw"] = PyStr.Head(text, 200),
         };
     }
 }
@@ -562,8 +562,8 @@ public static class TextMarks
         }
         string norm = Regex.Replace(text, @"\s+", "");
         var tags = new List<string>();
-        string first = norm.Length > 0 ? PyText.Slice(norm, 1) : "";
-        string last = norm.Length > 0 ? PyText.LastChar(norm) : "";
+        string first = norm.Length > 0 ? PyStr.Head(norm, 1) : "";
+        string last = norm.Length > 0 ? PyStr.LastChar(norm) : "";
         if (last.Length > 0 && FunctionWords.Contains(last))
         {
             tags.Add("句末虚词");
@@ -588,9 +588,9 @@ public static class TextMarks
 }
 
 /// <summary>Python string slicing by code point (str[:n], str[-1:]) and str.splitlines.</summary>
-public static class PyText
+public static class PyStr
 {
-    public static string Slice(string text, int count)
+    public static string Head(string text, int count)
     {
         if (count <= 0)
         {
