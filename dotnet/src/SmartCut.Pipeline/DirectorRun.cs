@@ -49,15 +49,54 @@ public sealed class DirectorRun
     private bool _stable;
     private readonly Func<Dictionary<string, object?>, IReadOnlyList<Interval>, Dictionary<string, object?>>? _visualReview;
     private Dictionary<string, object?>? _visualReport;
+    private readonly DirectorMemoryStore? _store;
+    private readonly string _storeError = "";
+    private readonly List<Dictionary<string, object?>> _memoryContext = [];
+    private readonly Dictionary<string, object?> _guidance;
+    private readonly HashSet<string> _applied = [];
+    private readonly string _mode;
+    private readonly string _source;
+    private readonly string _taskId;
 
     public DirectorRun(IndexData data, string level, bool apiEnabled, bool modelEditor, string taskSeed, AudioEvidence? audio,
         IReadOnlyList<int> selected, string indexDir, string taskId, string home, Action<string> log, Action<string> addLog,
-        Func<Dictionary<string, object?>, IReadOnlyList<Interval>, Dictionary<string, object?>>? visualReview = null)
+        Func<Dictionary<string, object?>, IReadOnlyList<Interval>, Dictionary<string, object?>>? visualReview = null,
+        string mode = "gameplay", string source = "")
     {
+        _mode = mode;
+        _source = source;
+        _taskId = taskId;
         _visualReview = visualReview;
         Config = DirectorMemoryConfig.Load(home);
         ReworkRounds = (int)(long)Config["director_text_rework_rounds"]!;
         _audioRequired = Config["audio_review_enabled"] is true;
+        // relevant_long_term_memory and compile_learning_guidance: the same-mode or shareable lessons of this project.
+        if (Config["enabled"] is true)
+        {
+            try
+            {
+                _store = DirectorMemoryStore.Open(Config, home);
+                var (contentType, projectId) = DirectorLearning.MemoryPartition(mode, source);
+                try
+                {
+                    _memoryContext = _store.Query(mode, contentType, lifecycles: ["active", "validated"], projectId: projectId,
+                        crossModeSharing: Config.GetValueOrDefault("cross_mode_sharing") as string, limit: 20);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    _storeError = "   导演长期记忆读取失败，本次不引用：" + Cut(ex.Message, 100);
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _store = null;
+                _storeError = "   导演长期记忆不可用，本次继续：" + Cut(ex.Message, 100);
+            }
+        }
+        _guidance = DirectorLearning.CompileGuidance(_memoryContext, _store);
+        double guard = PyObj.Float(_guidance["audio_guard_sec"]) ?? 0.0;
+        List<string> boundaryIds = ((_guidance["roles"] as Dictionary<string, object?>)?.GetValueOrDefault("boundary") is List<object?> ids
+            ? ids.Select(PyObj.Str).ToList() : []);
         _index = data;
         _data = data.Data;
         _level = level;
@@ -83,7 +122,9 @@ public sealed class DirectorRun
             },
             enabled: audio is not null && _audioRequired,
             reworkRounds: (int)(long)Config["director_audio_rework_rounds"]!,
-            maxWindows: (int)(long)Config["director_max_review_windows"]!);
+            maxWindows: (int)(long)Config["director_max_review_windows"]!,
+            audioGuard: guard,
+            boundaryMemoryIds: boundaryIds);
     }
 
     /// <summary>What the director changed, in the plan's director_modifications form.</summary>
@@ -91,6 +132,8 @@ public sealed class DirectorRun
 
     /// <summary>conf/director_memory.json as memory_config.load_config reads it.</summary>
     public Dictionary<string, object?> Config { get; }
+
+    private static string Cut(string text, int length) => text.Length > length ? text[..length] : text;
 
     /// <summary>The visual review's transition directives (choose_safe_transition at hard picture jumps).</summary>
     public List<object?> TransitionDirectives { get; private set; } = [];
@@ -155,6 +198,18 @@ public sealed class DirectorRun
     public List<Interval> ReviewBeforeFinalise(IReadOnlyList<Interval> input)
     {
         _log("⑤ 导演：按剧情审稿，并同步复听真实音频、检查关键画面…");
+        if (_storeError.Length > 0)
+        {
+            _log(_storeError);
+        }
+        if (_memoryContext.Count > 0)
+        {
+            _log($"   导演记忆：载入 {_memoryContext.Count} 条同模式/可共享的已验证经验");
+        }
+        if (PyObj.Float(_guidance["audio_guard_sec"]) is double guard && guard != 0)
+        {
+            _log($"   导演教导：已启用 {Py.FormatFixed(guard, 2)} 秒听觉边界保护，只作用于当前已否决切口");
+        }
         List<Interval> spans = input.ToList();
         List<Interval> inputSpans = spans.ToList();
         if (_textApplicable)
@@ -364,7 +419,7 @@ public sealed class DirectorRun
         _multimodal["boundary_closure"] = cutFinal.GetValueOrDefault("boundary_closure");
         _multimodal["timeline_revision"] = _revision;
         _multimodal["timeline_frozen"] = _stable;
-        _multimodal["long_term_context"] = new List<object?>();
+        _multimodal["long_term_context"] = _memoryContext.Select(row => row.GetValueOrDefault("memory_id")).ToList();
         _multimodal["transition_directives"] = TransitionDirectives;
         _audioDirector.ObserveIssues("visual", DirectorMultimodal.VisualFindings(_visualReport), spans, complete: visualError is null);
         List<Dictionary<string, object?>> gate = PyObj.Items(_multimodal["findings"]).OfType<Dictionary<string, object?>>()
@@ -386,6 +441,69 @@ public sealed class DirectorRun
                 ["action"] = row.GetValueOrDefault("action"), ["interval"] = row.GetValueOrDefault("suggested_interval"),
             });
         }
+        if (Modifications.OfType<Dictionary<string, object?>>().Any(row => row.GetValueOrDefault("source") as string == "text_director"
+                && (PyObj.Truthy(row.GetValueOrDefault("added")) || PyObj.Truthy(row.GetValueOrDefault("dropped")))))
+        {
+            MarkApplied("editor");
+        }
+        List<object?> applied = AppliedIds();
+        _multimodal["applied_memory_ids"] = applied;
+        _multimodal["learning_guidance"] = new Dictionary<string, object?>
+        {
+            ["audio_guard_sec"] = _guidance["audio_guard_sec"], ["applied_memory_ids"] = applied.ToList(),
+        };
+        Dictionary<string, object?> counts = _audioDirector.Ledger.Counts();
+        _debrief = DirectorLearning.BuildDebrief(_multimodal, Modifications,
+            new Dictionary<string, object?> { ["total"] = counts["total"], ["resolved"] = counts["resolved"] });
+        _multimodal["debrief"] = _debrief;
+        if (passed)
+        {
+            long candidates = PyObj.Items(_debrief["lessons"]).OfType<Dictionary<string, object?>>().Count(l => l.GetValueOrDefault("result") as string == "candidate");
+            _log($"   导演复盘：本次已解决 {_debrief["issues_resolved"]} 个问题，形成 {candidates} 条可验证经验");
+        }
+    }
+
+    private Dictionary<string, object?> _debrief = [];
+
+    /// <summary>mark_memory_applied: the memories of a role that shaped this cut.</summary>
+    private void MarkApplied(string role)
+    {
+        if ((_guidance["roles"] as Dictionary<string, object?>)?.GetValueOrDefault(role) is List<object?> ids)
+        {
+            foreach (object? id in ids)
+            {
+                if (PyObj.Truthy(id))
+                {
+                    _applied.Add(PyObj.Str(id));
+                }
+            }
+        }
+    }
+
+    private List<object?> AppliedIds() =>
+        _applied.Union(_audioDirector.AppliedMemoryIds).Order(StringComparer.Ordinal).Select(id => (object?)id).ToList();
+
+    /// <summary>
+    /// record_director_learning on the director plan: candidate lessons of an approved review go
+    /// into the long-term memory; the store is closed afterwards.
+    /// </summary>
+    public void Learn(Dictionary<string, object?> plan)
+    {
+        try
+        {
+            List<string> ids = DirectorLearning.RecordLearning(_store, Config, _multimodal, plan, Modifications, _mode, _source, _taskId, _level, _log);
+            _multimodal["learning_candidate_ids"] = ids.Select(id => (object?)id).ToList();
+            _multimodal["long_term_memory_ids"] = ids.Select(id => (object?)id).ToList();
+            if (ids.Count > 0)
+            {
+                _log($"   导演学习：保存 {ids.Count} 条候选经验，等待实际成片复审奖励");
+            }
+            _audioDirector.ReportIssues(_audioDirector.Rounds, $"复盘学习：形成 {ids.Count} 条候选经验；保留实际未解决项", force: true);
+        }
+        finally
+        {
+            _store?.Dispose();
+        }
     }
 
     /// <summary>The plan's evidence.director.</summary>
@@ -399,6 +517,7 @@ public sealed class DirectorRun
         ["auto_learning_eligible"] = _multimodal.GetValueOrDefault("auto_learning_eligible"),
         ["timeline_revision"] = _revision,
         ["timeline_frozen"] = _stable,
+        ["debrief"] = _debrief,
     };
 
     /// <summary>Writes director_audit and director_multimodal_audit into index.json, as autopilot does; a failure is only logged.</summary>

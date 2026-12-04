@@ -382,7 +382,8 @@ public sealed class CutPipeline(
                 (config, cut) => VisualReview.Run(ffmpeg, data.Source.Length > 0 && File.Exists(data.Source) ? data.Source : Source, data, cut,
                     Path.Combine(indexDir, "director_visual", VisualFolder(plan, taskId)),
                     (int)(long)config["visual_max_nodes"]!, config["visual_use_vlm"] is true, (string)config["visual_vlm_tier"]!,
-                    _api.Value.Enabled, m => Log("   " + m), cancel));
+                    _api.Value.Enabled, m => Log("   " + m), cancel),
+                mode, Source);
             reviewed = director.ReviewBeforeFinalise(refined);
             Done("导演审片", stage);
             cancel.ThrowIfCancellationRequested();
@@ -401,6 +402,7 @@ public sealed class CutPipeline(
                 ["director_modifications"] = director.Modifications,
                 ["evidence"] = WithEvidence(plan, "director", director.Evidence()),
             });
+            director.Learn(plan);
             EditPlan.WriteArtifact(indexDir, "director", plan, taskId);
             director.SaveAudit(Path.Combine(indexDir, "index.json"));
             director.RequireApproval();
