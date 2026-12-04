@@ -249,7 +249,7 @@ public sealed class CutPipeline(
         Done("编剧", stage);
     }
 
-    /// <summary>Analysis, the script and the edit, up to the frozen timeline (autopilot's stages ① to ⑥; the director reviews the text only so far).</summary>
+    /// <summary>Analysis, the script and the edit, up to the frozen timeline (autopilot's stages ① to ⑥; the director reviews text and audio so far).</summary>
     public EditOutcome Edit()
     {
         if (!File.Exists(Source))
@@ -377,9 +377,10 @@ public sealed class CutPipeline(
             && PyObj.Truthy(data["analysis"]) && (data.HasSegments || data.ConfirmedNoDialogue))
         {
             stage = Stopwatch.StartNew();
-            director = new DirectorRun(data, level, _api.Value.Enabled, model is not null, (string)plan["task_seed"]!, audio, selected, Log, AddLog);
-            reviewed = director.ReviewText(refined);
-            Done("导演审片（文字）", stage);
+            director = new DirectorRun(data, level, _api.Value.Enabled, model is not null, (string)plan["task_seed"]!, audio, selected,
+                indexDir, taskId, options.Home, Log, AddLog);
+            reviewed = director.ReviewBeforeFinalise(refined);
+            Done("导演审片", stage);
             cancel.ThrowIfCancellationRequested();
         }
 
@@ -388,7 +389,7 @@ public sealed class CutPipeline(
         var (final, cutFinal) = CutSteps.FinalizeCutPoints(data, reviewed, keepRatio, audio, selected, logs, Log);
         if (director is not null)
         {
-            (final, cutFinal) = director.FinalReview(final, cutFinal,
+            (final, cutFinal) = director.ReviewAfterFinalise(final, cutFinal,
                 spans => CutSteps.FinalizeCutPoints(data, spans, keepRatio, audio, selected, logs, Log));
             plan = EditPlan.Extend(plan, new Dictionary<string, object?>
             {
@@ -398,6 +399,7 @@ public sealed class CutPipeline(
             });
             EditPlan.WriteArtifact(indexDir, "director", plan, taskId);
             director.SaveAudit(Path.Combine(indexDir, "index.json"));
+            director.RequireApproval();
         }
         if (final.Count == 0)
         {
